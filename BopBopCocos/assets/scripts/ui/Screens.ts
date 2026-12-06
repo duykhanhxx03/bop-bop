@@ -17,6 +17,8 @@ export interface MenuActions {
     back(): void;
     quit(): void;
     togglePause(): void;
+    /** The on-screen dive button. */
+    dive(): void;
     toggleSound(): void;
     setMusicVolume(v: number): void;
     setSfxVolume(v: number): void;

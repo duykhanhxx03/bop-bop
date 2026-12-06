@@ -23,8 +23,10 @@ cd BopBopCocos && npx -y tsx --test tests/core.test.ts tests/variety.test.ts
 | Hành động | Bàn phím | Cảm ứng / chuột |
 |---|---|---|
 | Nhảy (giữ lâu nhảy cao hơn) | SPACE, ↑, W | Chạm màn hình |
-| Lao xuống khi đang bay (lao trúng bất kỳ vật cản nào thì giẫm bẹp và nảy lên) | ↓, S | Chạm lần nữa khi đang bay (hoặc vuốt xuống) |
+| Nhảy lần hai trên không (một lần mỗi lượt bay; giẫm trúng vật cản thì được lại) | SPACE, ↑, W | Chạm màn hình |
+| Lao xuống khi đang bay (lao trúng bất kỳ vật cản nào thì giẫm bẹp và nảy lên) | ↓, S | Nút ↓ ở góc dưới trái (mobile), hoặc vuốt xuống |
 | Tạm dừng / tiếp tục | ESC, P | Nút pause |
+| Toàn màn hình (mobile) | | Nút bốn góc cạnh các nút HUD |
 | Chọn nhanh (bắt đầu, chơi lại, tiếp tục) | SPACE, ENTER | |
 
 ## Cấu trúc code

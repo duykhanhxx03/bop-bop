@@ -78,7 +78,7 @@ function load<T extends Asset>(paths: string[], type: new () => T, onProgress: (
 }
 
 /**
- * Loads every texture, sound and the font up front, then hands out SpriteFrames cut from
+ * Loads every texture, sound effect and the font up front (the music follows later), then hands out SpriteFrames cut from
  * the sheets with explicit rects. Textures are loaded as raw Texture2D (not the imported
  * sprite frames), so the importer's transparent-pixel trimming never shifts a sheet cell.
  */
@@ -93,29 +93,36 @@ export class Assets {
     async loadAll(extraTextures: readonly string[], onProgress: (ratio: number) => void): Promise<void> {
         const texPaths = allTexturePaths(extraTextures);
         const sfxNames = Object.keys(SFX_PATHS) as Sfx[];
-        const audioPaths = [BGM_PATH, ...sfxNames.map((n) => SFX_PATHS[n])];
+        const audioPaths = sfxNames.map((n) => SFX_PATHS[n]);
         const total = texPaths.length + audioPaths.length + 1;
-        let base = 0;
-        const progress = (done: number): void => onProgress(Math.min(1, (base + done) / total));
-
-        const textures = await load(texPaths.map((p) => `${p}/texture`), Texture2D, progress);
-        textures.forEach((t, i) => this.textures.set(texPaths[i], t));
-        base += texPaths.length;
-
-        const [font] = await load([FONT_PATH], TTFFont, progress);
-        this.font = font;
-        base += 1;
-
-        const clips = await load(audioPaths, AudioClip, progress);
-        const sfx = {} as Record<Sfx, AudioClip>;
-        sfxNames.forEach((name, i) => { sfx[name] = clips[i + 1]; });
-        this.audio = { bgm: clips[0], sfx };
-        try {
-            [this.lensEffect] = await load([LENS_PATH], EffectAsset, () => undefined);
-        } catch (err) {
+        // Everything is fetched at once; each group reports how many of its files are in.
+        const done = [0, 0, 0];
+        const progress = (group: number) => (finished: number): void => {
+            done[group] = finished;
+            onProgress(Math.min(1, (done[0] + done[1] + done[2]) / total));
+        };
+        const lens = load([LENS_PATH], EffectAsset, () => undefined).catch((err) => {
             console.warn('Lens effect not available', err);
-        }
+            return [null];
+        });
+        const [textures, [font], clips, [lensEffect]] = await Promise.all([
+            load(texPaths.map((p) => `${p}/texture`), Texture2D, progress(0)),
+            load([FONT_PATH], TTFFont, progress(1)),
+            load(audioPaths, AudioClip, progress(2)),
+            lens,
+        ]);
+        textures.forEach((t, i) => this.textures.set(texPaths[i], t));
+        this.font = font;
+        const sfx = {} as Record<Sfx, AudioClip>;
+        sfxNames.forEach((name, i) => { sfx[name] = clips[i]; });
+        this.audio = { bgm: null, sfx };
+        this.lensEffect = lensEffect;
         onProgress(1);
+    }
+
+    /** The music is by far the biggest file: it is fetched once the game is on screen. */
+    loadMusic(): Promise<AudioClip> {
+        return load([BGM_PATH], AudioClip, () => undefined).then(([clip]) => clip);
     }
 
     texture(path: string): Texture2D {

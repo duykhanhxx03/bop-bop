@@ -356,30 +356,41 @@ test('running or falling into the side of a mushroom is still a crash, diving or
     assert.ok(crashes > 0);
 });
 
-test('on a touch screen a tap in the air dives; just above the ground it still jumps again', () => {
-    /** Taps, taps again `gap` seconds later, and reports what happened until the otter runs again. */
-    const twoTaps = (gap: number): { dived: boolean; jumps: number } => {
+test('a second press in the air is a second jump, once per flight; just above the ground it is the next jump', () => {
+    /** Presses at each of `times`, and reports the jumps and the highest point until the otter runs again. */
+    const flight = (times: number[]): { jumps: number; airJumps: number; rise: number } => {
         const world = emptyWorld();
         let jumps = 0;
-        let dived = false;
-        world.player.tap();
-        world.player.releaseJump();
-        for (let t = 0; t < 1.6; t += DT) {
-            if (t >= gap && t < gap + DT) {
+        let airJumps = 0;
+        let top = world.player.y;
+        for (let t = 0; t < 2.2; t += DT) {
+            if (times.some((at) => t >= at && t < at + DT)) {
                 world.player.tap();
                 world.player.releaseJump();
-                dived = world.player.state === PlayerState.Dive;
             }
-            for (const e of world.step(DT)) if (e.type === 'jump') jumps++;
+            for (const e of world.step(DT)) {
+                if (e.type !== 'jump') continue;
+                jumps++;
+                if (e.air) airJumps++;
+            }
+            top = Math.min(top, world.player.y);
         }
-        return { dived, jumps };
+        return { jumps, airJumps, rise: Math.round(PLAYER_GROUND_TOP - top) };
     };
-    // High in the air: a dive, and no second jump.
-    assert.deepEqual(twoTaps(0.2), { dived: true, jumps: 1 });
-    // Some later moment is close enough to the ground for the tap to count as the next jump.
-    let again = 0;
-    for (let gap = 0.25; gap < 0.9; gap += DT) if (twoTaps(gap).jumps === 2) again++;
-    assert.ok(again >= 1, `only ${again} moments jump again`);
+    const single = flight([0]);
+    const double = flight([0, 0.2]);
+    assert.deepEqual([single.jumps, single.airJumps], [1, 0]);
+    assert.deepEqual([double.jumps, double.airJumps], [2, 1]);
+    assert.ok(double.rise > single.rise + 40, `one jump rises ${single.rise}, two rise ${double.rise}`);
+    // A third press in the same flight is not a third jump in the air.
+    assert.equal(flight([0, 0.2, 0.35]).airJumps, 1);
+    // Some later moment is close enough to the ground for the press to be the next jump from the ground.
+    let fromGround = 0;
+    for (let gap = 0.25; gap < 0.9; gap += DT) {
+        const r = flight([0, gap]);
+        if (r.jumps === 2 && r.airJumps === 0) fromGround++;
+    }
+    assert.ok(fromGround >= 1, 'no press just above the ground became the next jump');
 });
 
 test('a bounce reaches the gems no jump can reach, and a second stomp in the air doubles the points', () => {

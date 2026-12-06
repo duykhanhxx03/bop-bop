@@ -64,6 +64,8 @@ export const PHYSICS = {
     diveGravityScale: 3,
     /** ...and this terminal velocity. */
     diveTerminalVelocity: 3200,
+    /** Take-off speed of the second jump, in the air, as a share of the first. */
+    airJump: 0.78,
     /** A jump pressed this long before landing still happens on landing. */
     jumpBufferTime: 0.12,
     /** tempo = (speed / SPEED.start) ^ tempoExponent. */

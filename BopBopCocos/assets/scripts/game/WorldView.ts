@@ -411,10 +411,13 @@ export class WorldView {
     }
 
     /** The otter stretches as it takes off, in a puff of dust... */
-    onJump(): void {
+    onJump(air = false): void {
         this.squash = 0.16;
         const p = this.world?.player;
-        if (p) burst.dust(this.particles, p.x + 105, GROUND_Y - 4, 5, 90, DUST);
+        if (!p) return;
+        // Off the ground: dust. In the air: a puff of nothing to push against.
+        if (air) burst.ring(this.particles, p.x + 105, p.y + PLAYER.frameH - 8, 90, DUST, 0.28);
+        else burst.dust(this.particles, p.x + 105, GROUND_Y - 4, 5, 90, DUST);
     }
 
     /** ...and squashes as it lands, harder after a dive. */

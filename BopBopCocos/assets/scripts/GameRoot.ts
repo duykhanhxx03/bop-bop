@@ -1,4 +1,4 @@
-import { _decorator, Component, Label } from 'cc';
+import { _decorator, Component, game, Label } from 'cc';
 import { ALL_ENTITY_DEFS } from './core/Catalog';
 import { Assets } from './game/Assets';
 import { GameController } from './game/GameController';
@@ -10,6 +10,8 @@ import { SaveData } from './services/SaveData';
 
 const { ccclass } = _decorator;
 
+const MAX_FRAME_RATE = 240;
+
 /**
  * Entry point: attach to a node under the scene's Canvas. Loads the assets, builds the
  * whole game in code and drives it every frame.
@@ -20,6 +22,10 @@ export class GameRoot extends Component {
     private viewport: Viewport | null = null;
 
     async start(): Promise<void> {
+        // The engine draws at most this many frames a second, and by default that is 60: on
+        // a 90 or 144 Hz screen it then skips frames unevenly, which shows as judder in
+        // everything that scrolls. With a ceiling above any screen, every refresh is drawn.
+        game.frameRate = MAX_FRAME_RATE;
         // Everything is laid out in game space under this root; the viewport keeps it
         // fitted to the screen.
         const root = makeNode('Root', this.node);
@@ -44,6 +50,7 @@ export class GameRoot extends Component {
 
         const save = new SaveData();
         const audio = new AudioService(this.node, assets.audio, save);
+        assets.loadMusic().then((clip) => { if (this.isValid) audio.setMusic(clip); }).catch((err) => console.warn('No music', err));
         // The world is seen through a lens when its shader is there; the lens goes under everything.
         let lens: Lens | null = null;
         try {

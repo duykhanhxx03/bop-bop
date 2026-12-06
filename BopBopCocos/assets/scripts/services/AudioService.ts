@@ -6,7 +6,8 @@ export type Sfx =
     | 'boing' | 'dive' | 'nope' | 'fake' | 'zoom' | 'pop' | 'squish' | 'warp' | 'tick';
 
 export interface AudioClips {
-    bgm: AudioClip;
+    /** null until it has been fetched (see setMusic). */
+    bgm: AudioClip | null;
     sfx: Record<Sfx, AudioClip>;
 }
 
@@ -20,6 +21,7 @@ export class AudioService {
     private musicVol: number;
     private sfxVol: number;
     private isMuted: boolean;
+    private wantsMusic = false;
 
     constructor(host: Node, private readonly clips: AudioClips, private readonly save: SaveData) {
         this.music = host.addComponent(AudioSource);
@@ -41,7 +43,14 @@ export class AudioService {
 
     /** Starts the music if it is not playing (browsers only allow it after a user gesture). */
     ensureMusic(): void {
-        if (!this.music.playing) this.music.play();
+        this.wantsMusic = true;
+        if (this.music.clip && !this.music.playing) this.music.play();
+    }
+
+    /** The music has arrived: it starts at once if it was already asked for. */
+    setMusic(clip: AudioClip): void {
+        this.music.clip = clip;
+        if (this.wantsMusic) this.music.play();
     }
 
     play(name: Sfx): void {

@@ -9,7 +9,7 @@ export type { Entity } from './Entity';
 export { entityFrame } from './Entity';
 
 export type WorldEvent =
-    | { type: 'jump' }
+    | { type: 'jump'; air: boolean }
     | { type: 'land'; dive: boolean }
     | { type: 'pickup'; entity: Entity; points: number }
     | { type: 'levelUp'; level: number; title: string }
@@ -180,7 +180,7 @@ export class World {
         // Gravity changes on the ground, never in the middle of a jump.
         if (!p.airborne) p.moon = this.mods.moon;
         const move = p.step(dt, this.tempo, this.speed / SPEED.start);
-        if (move.jumped) events.push({ type: 'jump' });
+        if (move.jumped) events.push({ type: 'jump', air: move.airJump });
         if (move.landed) {
             this.combo = 0;
             events.push({ type: 'land', dive: move.dived });

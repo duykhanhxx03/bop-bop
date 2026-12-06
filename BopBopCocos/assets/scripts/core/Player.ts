@@ -12,11 +12,13 @@ export enum PlayerState {
     Crashed,
 }
 
-/** Falling within this many px of the ground, a tap means the next jump, not a dive. */
+/** Falling within this many px of the ground, a press means the next jump, not a jump in the air. */
 const TAP_LANDING_HEIGHT = 48;
 
 export interface PlayerStepResult {
     jumped: boolean;
+    /** That jump was the one in the air. */
+    airJump: boolean;
     landed: boolean;
     /** The landing ended a dive (harder impact). */
     dived: boolean;
@@ -52,6 +54,8 @@ export class Player {
 
     private jumpBuffer = 0;
     private jumpHeld = false;
+    private airJumpUsed = false;
+    private airJumpPending = false;
     /** Seconds since take-off (tempo-scaled), for the minimum hop. */
     private jumpTime = 0;
 
@@ -84,6 +88,8 @@ export class Player {
         this.resting = false;
         this.jumpBuffer = 0;
         this.jumpHeld = false;
+        this.airJumpUsed = false;
+        this.airJumpPending = false;
     }
 
     /** Start of a run. */
@@ -105,13 +111,19 @@ export class Player {
     }
 
     /**
-     * One finger does both: a tap on the ground jumps, a tap in the air dives. A tap made
-     * while coming down just above the ground, or during a dive, is the next jump instead.
+     * The jump button or a tap: a jump from the ground, and one more jump in the air (once
+     * per flight; a stomp gives it back). A press made while coming down just above the
+     * ground, during a dive, or with the air jump already spent, is the next jump instead.
      */
     tap(): void {
         const landing = this.state === PlayerState.Dive || (this.state === PlayerState.Fall && PLAYER_GROUND_TOP - this.y < TAP_LANDING_HEIGHT);
-        if (this.airborne && !landing) this.pressDown();
-        else this.pressJump();
+        if (this.airborne && !landing && !this.airJumpUsed) {
+            this.airJumpUsed = true;
+            this.airJumpPending = true;
+            this.jumpHeld = true;
+        } else {
+            this.pressJump();
+        }
     }
 
     releaseJump(): void {
@@ -122,6 +134,7 @@ export class Player {
         if (!this.airborne) return;
         this.state = PlayerState.Dive;
         this.jumpBuffer = 0;
+        this.airJumpPending = false;
     }
 
     /**
@@ -131,6 +144,7 @@ export class Player {
     bounce(tempo: number, power: number): void {
         this.state = PlayerState.Jump;
         this.vy = -PHYSICS.jumpVelocity * tempo * power;
+        this.airJumpUsed = false;
         // Holding jump through the bounce makes it float like a held jump.
         this.jumpTime = PHYSICS.minHoldTime;
     }
@@ -141,7 +155,7 @@ export class Player {
      * @param animScale run animation speed factor
      */
     step(dt: number, tempo = 1, animScale = 1): PlayerStepResult {
-        const result: PlayerStepResult = { jumped: false, landed: false, dived: false };
+        const result: PlayerStepResult = { jumped: false, airJump: false, landed: false, dived: false };
         if (this.state === PlayerState.Idle) {
             this.animTime += dt;
             return result;
@@ -174,6 +188,15 @@ export class Player {
             result.jumped = true;
         }
 
+        if (this.airJumpPending && this.airborne && this.state !== PlayerState.Dive) {
+            this.state = PlayerState.Jump;
+            this.vy = -PHYSICS.jumpVelocity * PHYSICS.airJump * tempo * (this.moon ? MODS.moonJump : 1);
+            this.jumpTime = 0;
+            result.jumped = true;
+            result.airJump = true;
+        }
+        this.airJumpPending = false;
+
         if (this.airborne) {
             const diving = this.state === PlayerState.Dive;
             if (diving) this.vy = Math.max(this.vy, PHYSICS.diveVelocity * tempo);
@@ -185,6 +208,7 @@ export class Player {
                 this.y = PLAYER_GROUND_TOP;
                 this.vy = 0;
                 this.state = PlayerState.Run;
+                this.airJumpUsed = false;
                 result.landed = true;
                 result.dived = diving;
             }

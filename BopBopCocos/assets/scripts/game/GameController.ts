@@ -26,6 +26,35 @@ export enum Mode {
 
 /** Longest simulated step, so a stalled frame cannot tunnel the otter through an obstacle. */
 const MAX_STEP = 1 / 30;
+/**
+ * Browsers report frame times that jitter by a millisecond or two around the screen's
+ * refresh period, and moving the world by those uneven amounts shows as judder. The clock
+ * learns the period from the frames themselves (their median, so it works at 60, 75, 90,
+ * 120, 144 Hz or anything else) and reports each frame as a whole number of periods.
+ */
+class FrameClock {
+    private readonly recent: number[] = [];
+    private period = 0;
+
+    steady(dt: number): number {
+        if (dt <= 0) return dt;
+        this.recent.push(dt);
+        if (this.recent.length > FRAME_SAMPLES) this.recent.shift();
+        if (this.recent.length >= FRAME_SAMPLES / 2) {
+            const sorted = this.recent.slice().sort((x, y) => x - y);
+            const median = sorted[sorted.length >> 1];
+            // The estimate moves slowly, so a few odd frames do not change the pace.
+            this.period = this.period > 0 && Math.abs(median - this.period) < this.period * 0.02 ? this.period : median;
+        }
+        if (this.period <= 0) return dt;
+        const periods = Math.round(dt / this.period);
+        if (periods < 1 || Math.abs(dt - periods * this.period) > this.period * FRAME_TOLERANCE) return dt;
+        return periods * this.period;
+    }
+}
+
+const FRAME_SAMPLES = 40;
+const FRAME_TOLERANCE = 0.25;
 /** Impacts stop time for an instant; after a crash it then runs slow and picks up again. */
 const HIT_STOP = { stomp: 0.045, crash: 0.09 };
 const SLOW_MOTION = 0.3;
@@ -68,6 +97,7 @@ export class GameController implements MenuActions {
     private diedQuickly = false;
     /** Seconds of hit-stop left, and how fast time runs (1: normally). */
     private hitStop = 0;
+    private readonly clock = new FrameClock();
     private timeScale = 1;
     private readonly canQuit = sys.isNative;
 
@@ -115,7 +145,8 @@ export class GameController implements MenuActions {
         game.off(Game.EVENT_HIDE, this.onHide, this);
     }
 
-    tick(rawDt: number): void {
+    tick(frameDt: number): void {
+        const rawDt = this.clock.steady(frameDt);
         let dt = Math.min(rawDt, MAX_STEP);
         if (this.mode === Mode.Playing) {
             if (this.hitStop > 0) {
@@ -174,6 +205,10 @@ export class GameController implements MenuActions {
         this.hud.setInGame(false);
         this.hud.setPaused(false);
         this.startScreen.show();
+    }
+
+    dive(): void {
+        this.onAction(Action.Down);
     }
 
     togglePause(): void {
@@ -319,8 +354,7 @@ export class GameController implements MenuActions {
                 break;
             case Mode.Playing:
                 if (this.world.phase === Phase.Crashing) break;
-                if (action === Action.JumpPress) this.world.player.pressJump();
-                else if (action === Action.Tap) this.world.player.tap();
+                if (action === Action.JumpPress) this.world.player.tap();
                 else if (action === Action.Down) this.world.player.pressDown();
                 else if (action === Action.Back) this.pause();
                 break;
@@ -341,7 +375,7 @@ export class GameController implements MenuActions {
         switch (e.type) {
             case 'jump':
                 this.audio.play('jump');
-                this.view.onJump();
+                this.view.onJump(e.air);
                 break;
             case 'land':
                 this.view.onLand(e.dive);

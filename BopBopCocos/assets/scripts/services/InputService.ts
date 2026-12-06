@@ -1,12 +1,10 @@
 import { EventKeyboard, EventTouch, input, Input, KeyCode, Node } from 'cc';
 
 export enum Action {
-    /** SPACE, UP, W. */
+    /** SPACE, UP, W, or a touch on the play area. In the air it is the second jump. */
     JumpPress,
     JumpRelease,
-    /** A touch on the play area: a jump from the ground, a dive in the air. */
-    Tap,
-    /** DOWN, S, or a downward swipe. */
+    /** DOWN, S, the dive button, or a downward swipe. */
     Down,
     /** ESC or P: pause / resume / back. */
     Back,
@@ -62,7 +60,7 @@ export class InputService {
     private onTouchStart(e: EventTouch): void {
         this.touchStartY = e.getUILocation().y;
         this.swiped = false;
-        this.emit(Action.Tap);
+        this.emit(Action.JumpPress);
     }
 
     private onTouchMove(e: EventTouch): void {

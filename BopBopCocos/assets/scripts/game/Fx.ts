@@ -22,7 +22,7 @@ export interface FxFrames {
 type Shader = (u: number, v: number) => number;
 
 /** Paints a white texture whose alpha is `alpha(u, v)`, u and v in -1..1 from the centre. */
-function paint(w: number, h: number, alpha: Shader): SpriteFrame {
+export function paint(w: number, h: number, alpha: Shader): SpriteFrame {
     const data = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {

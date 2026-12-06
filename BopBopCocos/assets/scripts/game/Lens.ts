@@ -1,4 +1,4 @@
-import { Camera, director, EffectAsset, Layers, Material, Node, RenderTexture, screen, Sprite, SpriteFrame, UITransform, Vec4 } from 'cc';
+import { Camera, director, EffectAsset, Layers, Material, Node, RenderTexture, screen, Sprite, SpriteFrame, sys, UITransform, Vec4 } from 'cc';
 import { makeNode, place } from './NodeKit';
 import { Viewport } from './Viewport';
 
@@ -7,6 +7,12 @@ export const WORLD_LAYER = Layers.Enum.UI_3D;
 
 /** Longest side of the picture the lens works on, px. */
 const MAX_PIXELS = 2560;
+/**
+ * On phones and tablets the world is drawn at about the size its art was made for: their
+ * screens have several times more pixels than that, and filling them all with five layers
+ * of background is what makes the frame rate drop. The HUD stays at full resolution.
+ */
+const MAX_PIXELS_MOBILE = 1280;
 /** How the picture is graded at rest: a little less colour and light than the raw art. */
 const SATURATION = 0.86;
 const BRIGHTNESS = 0.96;
@@ -94,7 +100,7 @@ export class Lens {
         this.camera.orthoHeight = vp.height / 2;
 
         const size = screen.windowSize;
-        const k = Math.min(1, MAX_PIXELS / Math.max(size.width, size.height, 1));
+        const k = Math.min(1, (sys.isMobile ? MAX_PIXELS_MOBILE : MAX_PIXELS) / Math.max(size.width, size.height, 1));
         const w = Math.max(2, Math.round(Math.max(size.width, size.height) * k));
         const h = Math.max(2, Math.round((w * vp.height) / vp.width));
         if (this.target.width !== w || this.target.height !== h) this.target.resize(w, h);
