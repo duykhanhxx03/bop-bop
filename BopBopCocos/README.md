@@ -1,6 +1,6 @@
 # Bop!Bop! — bản Cocos Creator 3.8.8
 
-Bản làm lại của Bop!Bop! (C++/SDL2 ở thư mục gốc) trên Cocos Creator 3.8.8, viết bằng TypeScript.
+Bản làm lại của Bop!Bop! (C++/SDL2, ở [../BopBopCpp](../BopBopCpp/)) trên Cocos Creator 3.8.8, viết bằng TypeScript.
 Chạy trên web (desktop và mobile) và build được Android/iOS.
 
 ## Chạy và build
