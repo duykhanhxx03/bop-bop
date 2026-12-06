@@ -1,0 +1,10 @@
+{
+    "name": "BopBopCocos",
+    "type": "2d",
+    "version": "4.0.0",
+    "uuid": "e891c56e-ef15-4039-aceb-9067ec13575b",
+    "creator": {
+        "version": "3.8.8",
+        "dependencies": {}
+    }
+}

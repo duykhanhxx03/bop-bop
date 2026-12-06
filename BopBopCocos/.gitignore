@@ -1,0 +1,14 @@
+# Cocos Creator generated folders
+library/
+temp/
+local/
+build/
+profiles/
+
+# npm
+node_modules/
+
+# The root .gitignore (Visual Studio template) ignores these; Cocos needs them.
+!*.meta
+!settings/v2/
+!settings/v2/**

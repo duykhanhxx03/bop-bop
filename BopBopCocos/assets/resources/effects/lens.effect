@@ -1,0 +1,122 @@
+// The camera's lens: the whole world is drawn to a texture, and this shader bends it.
+// Bulge / pinch, a swirl, a shock wave, a slow wobble, colour fringes at the edges, and a
+// gentle colour grade. Based on the engine's builtin-sprite effect.
+CCEffect %{
+  techniques:
+  - passes:
+    - vert: lens-vs:vert
+      frag: lens-fs:frag
+      depthStencilState:
+        depthTest: false
+        depthWrite: false
+      blendState:
+        targets:
+        - blend: false
+      rasterizerState:
+        cullMode: none
+      properties:
+        lens: { value: [0, 0, 0, 0] }
+        ripple: { value: [0.5, 0.5, 0, 0] }
+        shape: { value: [1.7778, 0.08, 0, 0] }
+        grade: { value: [1, 1, 0, 0] }
+}%
+
+CCProgram lens-vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  #if USE_LOCAL
+    #include <builtin/uniforms/cc-local>
+  #endif
+  #if SAMPLE_FROM_RT
+    #include <common/common-define>
+  #endif
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  in vec4 a_color;
+
+  out vec4 color;
+  out vec2 uv0;
+
+  vec4 vert () {
+    vec4 pos = vec4(a_position, 1);
+    #if USE_LOCAL
+      pos = cc_matWorld * pos;
+    #endif
+    pos = cc_matViewProj * pos;
+    uv0 = a_texCoord;
+    #if SAMPLE_FROM_RT
+      CC_HANDLE_RT_SAMPLE_FLIP(uv0);
+    #endif
+    color = a_color;
+    return pos;
+  }
+}%
+
+CCProgram lens-fs %{
+  precision highp float;
+
+  in vec4 color;
+  in vec2 uv0;
+  #pragma builtin(local)
+  layout(set = 2, binding = 12) uniform sampler2D cc_spriteTexture;
+
+  uniform Lens {
+    // x: bulge (> 0 magnifies the middle, < 0 pinches it), y: colour fringe at the edges,
+    // z: wobble amplitude, w: time
+    vec4 lens;
+    // xy: centre of the shock wave, z: its radius, w: its strength (all in screen heights)
+    vec4 ripple;
+    // x: width / height, y: thickness of the shock wave, z: swirl in radians at the centre
+    vec4 shape;
+    // x: saturation, y: brightness, z: vignette
+    vec4 grade;
+  };
+
+  vec2 bend (vec2 uv) {
+    float aspect = shape.x;
+    vec2 p = uv - 0.5;
+    p.x *= aspect;
+    // 1 in the middle, 0 on every edge: all bending fades out towards the edges, so the
+    // picture never shows what lies outside it.
+    vec2 e = vec2(2.0 * p.x / aspect, 2.0 * p.y);
+    float inside = clamp((1.0 - e.x * e.x) * (1.0 - e.y * e.y), 0.0, 1.0);
+
+    // Bulge (> 0) or pinch (< 0).
+    p *= 1.0 - lens.x * inside;
+
+    // Swirl: the middle turns, the edges do not.
+    float turn = shape.z * inside * inside;
+    float s = sin(turn);
+    float c = cos(turn);
+    p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+
+    // Shock wave: a ring that pushes the picture outwards as it passes.
+    vec2 from = p - (ripple.xy - 0.5) * vec2(aspect, 1.0);
+    float d = length(from);
+    float ring = (d - ripple.z) / shape.y;
+    p -= (from / max(d, 0.0001)) * ripple.w * exp(-ring * ring) * inside;
+
+    // Wobble: the air itself moves, fading out towards the edges.
+    p.y += lens.z * sin(p.x * 6.0 + lens.w * 2.0) * inside;
+    p.x += lens.z * 0.6 * sin(p.y * 7.0 + lens.w * 1.6) * inside;
+
+    p.x /= aspect;
+    return p + 0.5;
+  }
+
+  vec4 frag () {
+    vec2 uv = bend(uv0);
+    vec2 away = uv0 - 0.5;
+    vec2 fringe = away * dot(away, away) * lens.y * 4.0;
+    vec3 rgb = vec3(
+      texture(cc_spriteTexture, uv + fringe).r,
+      texture(cc_spriteTexture, uv).g,
+      texture(cc_spriteTexture, uv - fringe).b);
+
+    // A gentle grade: a little less saturation, softer highlights, darker corners.
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = mix(vec3(luma), rgb, grade.x) * grade.y;
+    rgb *= 1.0 - grade.z * smoothstep(0.25, 0.95, dot(away, away) * 2.0);
+    return vec4(rgb, 1.0) * color;
+  }
+}%
