@@ -227,6 +227,8 @@ export const MODS = {
     moonGravity: 0.6,
     moonJump: 0.8,
     /** Lights out: the otter sees this many seconds ahead, and never less than this many px. */
+    /** Mirror and upside down are announced this long before the picture turns (and turns back). */
+    turnWarning: 1.3,
     fogSeconds: 1.0,
     fogMinPx: 700,
 };

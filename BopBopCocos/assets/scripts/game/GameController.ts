@@ -10,7 +10,7 @@ import {
 } from '../ui/Screens';
 import { PLAYER, POWERS } from '../core/GameConfig';
 import { Assets } from './Assets';
-import { closeLine, gagLine, hurtLine, modLine, partingLine, powerLine, QUICK_RUN, runLine, smashLine, stompLine } from './Banter';
+import { closeLine, gagLine, hurtLine, modLine, partingLine, powerLine, QUICK_RUN, runLine, smashLine, soonLine, stompLine } from './Banter';
 import { Lens } from './Lens';
 import { makeNode, place } from './NodeKit';
 import { Viewport } from './Viewport';
@@ -449,6 +449,11 @@ export class GameController implements MenuActions {
             case 'close':
                 this.audio.play('tick');
                 this.popupAt(closeLine(e.points), this.world.player.x + PLAYER.frameW / 2, this.world.player.y + 50, 'cool');
+                break;
+            case 'modSoon':
+                this.audio.play('tick');
+                this.view.onModSoon(e.mod, e.time);
+                if (!e.quiet) this.hud.banner(soonLine(e.mod, e.on));
                 break;
             case 'mod':
                 // The view follows world.mods by itself; a themed level's title already says it.

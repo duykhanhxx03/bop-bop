@@ -4,6 +4,7 @@ import { Gag } from '../core/Entity';
 import { GROUND_Y, MODS, OBSTACLE_BOTTOM_Y, PHYSICS, PLAYER, POWERS, SCREEN_H, SCREEN_W, SPEED, TRICKS } from '../core/GameConfig';
 import { PlayerState } from '../core/Player';
 import { Entity, entityFrame, Phase, World } from '../core/World';
+import { Mod } from '../core/Director';
 import { Assets, TEX } from './Assets';
 import { burst, fxFrames, Particles } from './Fx';
 import { Lens, WORLD_LAYER } from './Lens';
@@ -292,7 +293,7 @@ class Bolts {
             paths.push(path);
         }
         // A soft wide stroke under a thin bright one.
-        for (const [width, color] of [[8, BOLT.glow], [3, BOLT.core]] as [number, Color][]) {
+        for (const [width, color] of [[11, BOLT.glow], [4.5, BOLT.core]] as [number, Color][]) {
             g.lineWidth = width;
             g.strokeColor = color;
             for (const path of paths) {
@@ -334,6 +335,9 @@ const FOG_STEPS = 28;
 /** Per second: the fog comes and goes in half a second, the world turns over in less. */
 const FOG_RATE = 2;
 const FLIP_RATE = 5.5;
+/** The nod that announces a turn: how many dips, and how far the last one squeezes the stage. */
+const NOD_COUNT = 3;
+const NOD_DEPTH = 0.1;
 /** A squashed bee drops to the ground at this acceleration, px/s2. */
 const DROP_GRAVITY = 3200;
 /** Where the otter's nose is in its frame. */
@@ -416,6 +420,10 @@ export class WorldView {
     private flipY = 1;
     private mirrored = false;
     private flipped = false;
+    /** The nod before a turn: its axis, its length and what is left of it, seconds. */
+    private nodAxis: 'x' | 'y' = 'y';
+    private nodTime = 0;
+    private nodLeft = 0;
     /** Middle of the visible area, which the stage turns around. */
     private centerX = SCREEN_W / 2;
     private centerY = SCREEN_H / 2;
@@ -595,6 +603,12 @@ export class WorldView {
     }
 
     /** The world changes its rules: the picture twists and unwinds. */
+    /** The picture turns in `time` seconds: until then the stage nods the way it will go. */
+    onModSoon(mod: Mod, time: number): void {
+        this.nodAxis = mod === 'mirror' ? 'x' : 'y';
+        this.nodTime = this.nodLeft = time;
+    }
+
     onModChange(): void {
         this.lens?.twist(0.5);
         this.lens?.kick(0.22);
@@ -722,7 +736,9 @@ export class WorldView {
         const step = FLIP_RATE * dt;
         const toX = this.mirrored ? -1 : 1;
         const toY = this.flipped ? -1 : 1;
-        if (this.flipX !== toX || this.flipY !== toY) {
+        const nodding = this.nodLeft > 0;
+        this.nodLeft = Math.max(0, this.nodLeft - dt);
+        if (this.flipX !== toX || this.flipY !== toY || nodding) {
             this.flipX += Math.max(-step, Math.min(step, toX - this.flipX));
             this.flipY += Math.max(-step, Math.min(step, toY - this.flipY));
             this.placeStage();
@@ -733,8 +749,16 @@ export class WorldView {
     }
 
     private placeStage(): void {
-        this.stage.setScale(this.flipX, this.flipY, 1);
-        this.stage.setPosition(this.centerX * (1 - this.flipX), -this.centerY * (1 - this.flipY), 0);
+        // Before a turn the stage dips towards it, a little more each time, and comes back.
+        let nod = 1;
+        if (this.nodLeft > 0) {
+            const k = 1 - this.nodLeft / this.nodTime;
+            nod = 1 - NOD_DEPTH * (0.4 + 0.6 * k) * Math.sin(Math.PI * NOD_COUNT * k) ** 2;
+        }
+        const sx = this.flipX * (this.nodAxis === 'x' ? nod : 1);
+        const sy = this.flipY * (this.nodAxis === 'y' ? nod : 1);
+        this.stage.setScale(sx, sy, 1);
+        this.stage.setPosition(this.centerX * (1 - sx), -this.centerY * (1 - sy), 0);
     }
 
     private updateTint(world: World, dt: number): void {

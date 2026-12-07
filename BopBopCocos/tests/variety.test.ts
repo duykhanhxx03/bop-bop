@@ -686,3 +686,24 @@ test('a heart gives a life back, or points when none is missing; one is only off
     // The star is the strong one: the rare one.
     assert.ok((healthy.star ?? 0) < (healthy.magnet ?? 0) + (healthy.double ?? 0));
 });
+
+test('the picture never turns without a warning: mirror and upside down are announced first', () => {
+    for (const mod of ['flip', 'mirror'] as const) {
+        const world = new World(new Rng(11));
+        world.start({ run: 3, opener: OPENER_NAMES.indexOf(mod), themes: [] });
+        const times: Record<string, number> = {};
+        for (let t = 0; t < 30 && times[`mod:false`] === undefined; t += DT) {
+            world.hurtTime = 1; // nothing ends this run
+            for (const e of world.step(DT)) {
+                if ((e.type !== 'modSoon' && e.type !== 'mod') || e.mod !== mod) continue;
+                times[`${e.type}:${e.on}`] = t;
+                // Announced, the picture is still as it was; it turns with the 'mod' event.
+                assert.equal(world.mods[mod], e.type === 'mod' ? e.on : !e.on);
+            }
+        }
+        for (const on of [true, false]) {
+            const wait = times[`mod:${on}`] - times[`modSoon:${on}`];
+            assert.ok(Math.abs(wait - MODS.turnWarning) < 2 * DT, `${mod} ${on}: announced ${wait} s ahead`);
+        }
+    }
+});

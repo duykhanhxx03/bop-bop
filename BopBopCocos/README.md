@@ -226,6 +226,8 @@ và có một dấu hiệu riêng: lần đầu bị lừa, từ lần sau là k
 | MOON WALK | trọng lực 60%, lực nhảy 80%: cú nhảy dài hơn 30% về thời gian, cao gần như cũ |
 | LIGHTS OUT | bóng tối phủ phía trước, chỉ thấy khoảng 1 giây đường (tối thiểu 700 px) |
 
+- Gương và lộn ngược luôn được báo trước 1,3 giây (`MODS.turnWarning`), cả lúc lật lẫn lúc trả lại:
+  một tiếng tick, dòng "FLIP INCOMING..." và màn chơi nhún ba lần theo chiều sắp lật.
 - Gương và lộn ngược chỉ là hình ảnh (HUD giữ nguyên), luật chơi không đổi; mặt trăng đổi vật lý
   thật nên kịch bản tính lại khoảng cách và quỹ đạo coin theo cú nhảy mặt trăng, và trọng lực chỉ
   đổi khi rái cá đang ở trên mặt đất. Trong bóng tối mọi dấu hiệu của trò khăm vẫn hiện ra kịp

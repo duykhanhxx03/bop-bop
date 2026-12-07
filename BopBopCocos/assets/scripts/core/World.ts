@@ -1,7 +1,7 @@
 import { Beat, Director, Mod, RunSetup, StageContext, StageEffect } from './Director';
 import { advance, Entity, Gag, isLeaving, isSolid, isStompable, makeEntity } from './Entity';
 import { PowerId } from './Catalog';
-import { LIVES, PHYSICS, PLAYER, POWERS, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from './GameConfig';
+import { LIVES, MODS, PHYSICS, PLAYER, POWERS, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from './GameConfig';
 import { hitboxesOverlap, moveTowards } from './Geometry';
 import { Player, PlayerState } from './Player';
 import { Rng } from './Random';
@@ -25,6 +25,8 @@ export type WorldEvent =
     | { type: 'close'; entity: Entity; points: number }
     /** A world modifier went on or off (`quiet`: the level title already says so). */
     | { type: 'mod'; mod: Mod; on: boolean; quiet: boolean }
+    /** The picture is about to turn (mirror, upside down) or turn back: `mod` goes `on` in `time` s. */
+    | { type: 'modSoon'; mod: Mod; on: boolean; quiet: boolean; time: number }
     /** The otter hit `by` and lost a life; it has `lives` left and cannot be hurt for a moment. */
     | { type: 'hurt'; by: Entity; lives: number }
     /** A power-up was picked up (`spare`: a heart with no life missing, paid in points). */
@@ -92,6 +94,8 @@ export class World {
     scoreScale = 1;
     /** World modifiers in force (see MODS and the view). */
     readonly mods: Record<Mod, boolean> = { mirror: false, flip: false, moon: false, fog: false };
+    /** Announced turns of the picture, in order: each happens when its time is up. */
+    private readonly turning: { mod: Mod; on: boolean; quiet: boolean; left: number }[] = [];
     /** Hits the otter can still take. */
     lives = LIVES.start;
     /** Seconds left during which a hit does not count (after a hit). */
@@ -169,6 +173,7 @@ export class World {
         this.hurtTime = 0;
         this.powers.star = this.powers.magnet = this.powers.double = 0;
         this.mods.mirror = this.mods.flip = this.mods.moon = this.mods.fog = false;
+        this.turning.length = 0;
         this.marks.length = 0;
         this.pending = null;
         this.player.idle();
@@ -203,6 +208,12 @@ export class World {
         this.distance += dx;
         this.points += (dx / SCORE.pxPerPoint) * this.scale;
         this.hurtTime = Math.max(0, this.hurtTime - dt);
+        for (const turn of this.turning) turn.left -= dt;
+        while (this.turning.length && this.turning[0].left <= 0) {
+            const turn = this.turning.shift()!;
+            this.mods[turn.mod] = turn.on;
+            events.push({ type: 'mod', mod: turn.mod, on: turn.on, quiet: turn.quiet });
+        }
         for (const power of TIMED) {
             if (this.powers[power] <= 0) continue;
             this.powers[power] = Math.max(0, this.powers[power] - dt);
@@ -370,6 +381,12 @@ export class World {
                     events.push({ type: 'bonus', on: e.on });
                     break;
                 case 'mod':
+                    if (e.mod === 'mirror' || e.mod === 'flip') {
+                        // The picture does not turn under the player's eyes without a word.
+                        this.turning.push({ mod: e.mod, on: e.on, quiet: !!e.quiet, left: MODS.turnWarning });
+                        events.push({ type: 'modSoon', mod: e.mod, on: e.on, quiet: !!e.quiet, time: MODS.turnWarning });
+                        break;
+                    }
                     this.mods[e.mod] = e.on;
                     events.push({ type: 'mod', mod: e.mod, on: e.on, quiet: !!e.quiet });
                     break;

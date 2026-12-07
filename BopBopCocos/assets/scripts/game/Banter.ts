@@ -86,6 +86,12 @@ const MOD_ON: Record<Mod, string> = {
     fog: 'LIGHTS OUT!',
 };
 
+/** Said a moment before the picture turns, so that it is no surprise. */
+export function soonLine(mod: Mod, on: boolean): string {
+    if (!on) return 'TURNING BACK...';
+    return mod === 'mirror' ? 'MIRROR INCOMING...' : 'FLIP INCOMING...';
+}
+
 export function modLine(mod: Mod, on: boolean): string {
     return on ? MOD_ON[mod] : pick(MOD_OFF);
 }
