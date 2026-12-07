@@ -110,6 +110,42 @@ export const SCORE = {
     stars: [200, 500, 1000],
 };
 
+/** A run is over after this many hits. */
+export const LIVES = {
+    start: 3,
+    max: 3,
+    /** After a hit the otter cannot be hurt for this long: time to find its feet. */
+    hurtTime: 1.6,
+    /** ...and the world loses this share of its speed, then picks it up again. */
+    hurtSlow: 0.6,
+};
+
+/** Power-ups: how long each lasts, seconds, and what they do. */
+export const POWERS = {
+    /** Star: nothing hurts, and whatever the otter runs into is flattened. */
+    star: 5,
+    /** Magnet: coins and gems within `magnetRange` px fly to the otter at `magnetPull` px/s. */
+    magnet: 9,
+    magnetRange: 380,
+    magnetPull: 1150,
+    /** x2: every point counts double. */
+    double: 10,
+    doubleScale: 2,
+    /** Points for an obstacle flattened under a star. */
+    smash: 5,
+    /** Points for a heart picked up with no life missing. */
+    spareHeart: 30,
+    /** A timed power-up warns that it is about to end over this many seconds. */
+    warning: 1.5,
+    /**
+     * How often each turns up when one is due (one a level, see Director): shares of the
+     * draw. The star is the strong one, so it is the rare one. A heart is only in the draw
+     * for an otter that misses a life, and counts for more when it is down to its last.
+     * The same one never comes twice in a row.
+     */
+    weights: { magnet: 4, double: 3, star: 1.5, heart: 1.5, lastHeart: 4 },
+};
+
 /** Spawning and pacing; the scripts themselves are in Director.ts. */
 export const STAGE = {
     /** Entities appear this far beyond the right edge of the screen. */

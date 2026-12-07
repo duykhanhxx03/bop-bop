@@ -1,3 +1,4 @@
+import { PowerId } from '../core/Catalog';
 import { Mod } from '../core/Director';
 import { Entity, Gag } from '../core/Entity';
 import { Sfx } from '../services/AudioService';
@@ -45,6 +46,29 @@ const AFTER_A_QUICK_ONE = ['THAT DID NOT COUNT', 'OK, FOR REAL NOW', 'WARM-UP IS
 const RUN_LINES: readonly ((run: number) => string)[] = [
     (n) => `TAKE ${n}!`, (n) => `RUN ${n}. AGAIN.`, (n) => `ATTEMPT ${n}`, (n) => `OTTER NO. ${n}`, (n) => `ROUND ${n}. GO!`,
 ];
+
+const OUCH = ['OUCH!', 'OOF!', 'THAT HURT!', 'WATCH IT!'];
+const SMASH = ['SMASH!', 'POW!', 'OUT OF MY WAY!', 'BONK!'];
+const POWER_LINES: Record<PowerId, readonly string[]> = {
+    star: ['INVINCIBLE!', 'UNSTOPPABLE!', 'STAR POWER!'],
+    magnet: ['MAGNET!', 'COME TO OTTER!', 'ATTRACTIVE!'],
+    double: ['DOUBLE POINTS!', 'TWICE THE LOOT!'],
+    heart: ['+1 LIFE', 'GOOD AS NEW', 'ONE MORE TRY'],
+};
+
+/** Said when a hit costs a life: how many are left. */
+export function hurtLine(lives: number): string {
+    return `${pick(OUCH)} ${lives} LEFT`;
+}
+
+export function smashLine(points: number): string {
+    return `${pick(SMASH)} +${points}`;
+}
+
+/** @param spare points paid for a heart that was not needed (0: it was) */
+export function powerLine(power: PowerId, spare = 0): string {
+    return spare > 0 ? `FULL HEALTH! +${spare}` : pick(POWER_LINES[power]);
+}
 
 export function stompLine(combo: number, points: number): string {
     if (combo > 1) return `COMBO x${combo}! +${points}`;

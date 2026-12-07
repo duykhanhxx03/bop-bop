@@ -2,7 +2,9 @@ import { AudioClip, AudioSource, Node } from 'cc';
 import { SaveData } from './SaveData';
 
 export type Sfx =
-    | 'jump' | 'lose' | 'gain' | 'pass'
+    | 'jump' | 'lose' | 'pass'
+    // A row of coins climbs these eight notes; `gem` is for gems and power-ups.
+    | 'coin0' | 'coin1' | 'coin2' | 'coin3' | 'coin4' | 'coin5' | 'coin6' | 'coin7' | 'gem'
     | 'boing' | 'dive' | 'nope' | 'fake' | 'zoom' | 'pop' | 'squish' | 'warp' | 'tick';
 
 export interface AudioClips {
@@ -53,9 +55,10 @@ export class AudioService {
         if (this.wantsMusic) this.music.play();
     }
 
-    play(name: Sfx): void {
+    /** @param volume share of the effects volume, for sounds that come often */
+    play(name: Sfx, volume = 1): void {
         if (this.isMuted || this.sfxVol <= 0) return;
-        this.effects.playOneShot(this.clips.sfx[name], 1);
+        this.effects.playOneShot(this.clips.sfx[name], volume);
     }
 
     setMusicVolume(v: number): void {

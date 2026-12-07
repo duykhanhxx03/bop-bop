@@ -8,9 +8,9 @@ import { Hud } from '../ui/Hud';
 import {
     CountdownScreen, ExitScreen, GameOverScreen, IntroduceScreen, MenuActions, OptionsScreen, PauseScreen, StartScreen,
 } from '../ui/Screens';
-import { PLAYER } from '../core/GameConfig';
+import { PLAYER, POWERS } from '../core/GameConfig';
 import { Assets } from './Assets';
-import { closeLine, gagLine, modLine, partingLine, QUICK_RUN, runLine, stompLine } from './Banter';
+import { closeLine, gagLine, hurtLine, modLine, partingLine, powerLine, QUICK_RUN, runLine, smashLine, stompLine } from './Banter';
 import { Lens } from './Lens';
 import { makeNode, place } from './NodeKit';
 import { Viewport } from './Viewport';
@@ -33,11 +33,14 @@ const MAX_STEP = 1 / 30;
  * 120, 144 Hz or anything else) and reports each frame as a whole number of periods.
  */
 class FrameClock {
+    /** Seconds since the game started. */
+    now = 0;
     private readonly recent: number[] = [];
     private period = 0;
 
     steady(dt: number): number {
         if (dt <= 0) return dt;
+        this.now += dt;
         this.recent.push(dt);
         if (this.recent.length > FRAME_SAMPLES) this.recent.shift();
         if (this.recent.length >= FRAME_SAMPLES / 2) {
@@ -53,10 +56,16 @@ class FrameClock {
     }
 }
 
+/** Coins taken within this long of each other ring up the scale. */
+const COIN_STREAK_TIME = 0.7;
+const COIN_NOTES = ['coin0', 'coin1', 'coin2', 'coin3', 'coin4', 'coin5', 'coin6', 'coin7'] as const;
+/** Pickups are the most frequent sound of the game: they stay under everything else. */
+const PICKUP_VOLUME = 0.6;
+
 const FRAME_SAMPLES = 40;
 const FRAME_TOLERANCE = 0.25;
 /** Impacts stop time for an instant; after a crash it then runs slow and picks up again. */
-const HIT_STOP = { stomp: 0.045, crash: 0.09 };
+const HIT_STOP = { stomp: 0.045, hurt: 0.07, crash: 0.09 };
 const SLOW_MOTION = 0.3;
 const SLOW_RECOVERY = 1.6;
 
@@ -98,6 +107,8 @@ export class GameController implements MenuActions {
     /** Seconds of hit-stop left, and how fast time runs (1: normally). */
     private hitStop = 0;
     private readonly clock = new FrameClock();
+    private coinStreak = 0;
+    private lastCoinAt = -1;
     private timeScale = 1;
     private readonly canQuit = sys.isNative;
 
@@ -170,6 +181,8 @@ export class GameController implements MenuActions {
         const frozen = this.mode === Mode.Paused || this.mode === Mode.Countdown;
         this.view.render(this.world, frozen ? 0 : dt, frozen || this.mode === Mode.Home ? 0 : this.world.speed);
         const score = this.world.score;
+        this.hud.setStatus(this.world.lives, this.world.powers);
+        this.hud.setMultiplier(this.mode !== Mode.Home && this.world.running ? this.world.scale : 1);
         this.hud.setScore(score, Math.max(this.save.highScore, this.mode === Mode.Home ? 0 : score), rawDt);
     }
 
@@ -381,9 +394,17 @@ export class GameController implements MenuActions {
                 this.view.onLand(e.dive);
                 break;
             case 'pickup':
-                this.audio.play('gain');
+                // Coins come in rows: each one taken soon after the last rings a note higher,
+                // quietly. Only a gem is worth a number on the screen.
+                if (e.entity.def.kind === 'gem') {
+                    this.audio.play('gem', PICKUP_VOLUME);
+                    this.popupAt(`+${e.points}`, e.entity.x + e.entity.def.frameW / 2, e.entity.y);
+                } else {
+                    this.coinStreak = this.clock.now - this.lastCoinAt < COIN_STREAK_TIME ? Math.min(COIN_NOTES.length - 1, this.coinStreak + 1) : 0;
+                    this.lastCoinAt = this.clock.now;
+                    this.audio.play(COIN_NOTES[this.coinStreak], PICKUP_VOLUME);
+                }
                 this.view.onPickup(e.entity);
-                this.popupAt(`+${e.points}`, e.entity.x + e.entity.def.frameW / 2, e.entity.y);
                 {
                     const at = this.view.toScreen(e.entity.x + e.entity.def.frameW / 2, e.entity.y + e.entity.def.frameH / 2);
                     this.hud.collect(at.x, at.y, e.entity.def.kind === 'gem');
@@ -398,7 +419,6 @@ export class GameController implements MenuActions {
                 this.hud.banner(e.text, true);
                 break;
             case 'rush':
-                this.hud.setMultiplier(this.world.scoreScale);
                 if (e.on) {
                     this.audio.play('pass');
                     this.hud.banner(`RUSH! x${this.world.scoreScale}`, true);
@@ -436,12 +456,33 @@ export class GameController implements MenuActions {
                 this.view.onModChange();
                 if (!e.quiet) this.hud.banner(modLine(e.mod, e.on), e.on);
                 break;
+            case 'hurt':
+                this.audio.play('nope');
+                this.view.onHurt();
+                this.hitStop = HIT_STOP.hurt;
+                this.popupAt(hurtLine(e.lives), this.world.player.x + PLAYER.frameW / 2, this.world.player.y + 40, 'loud');
+                break;
+            case 'power':
+                this.audio.play('gem');
+                this.view.onPower(e.entity);
+                this.popupAt(
+                    powerLine(e.power, e.spare ? POWERS.spareHeart * this.world.scale : 0),
+                    this.world.player.x + PLAYER.frameW / 2, this.world.player.y + 30, 'cool',
+                );
+                break;
+            case 'powerEnd':
+                this.audio.play('tick');
+                break;
+            case 'smash':
+                this.audio.play('squish');
+                this.view.onSmash(e.entity);
+                this.popupAt(smashLine(e.points), e.entity.x + e.entity.def.frameW / 2, e.entity.y - 30);
+                break;
             case 'crash':
                 this.audio.play('lose');
                 this.view.onCrash(e.by);
                 this.hitStop = HIT_STOP.crash;
                 this.timeScale = SLOW_MOTION;
-                this.hud.setMultiplier(1);
                 this.diedQuickly = this.runSeconds < QUICK_RUN;
                 this.quickDeaths = this.diedQuickly ? this.quickDeaths + 1 : 0;
                 this.partingWord = partingLine({

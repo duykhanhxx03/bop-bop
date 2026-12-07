@@ -188,6 +188,25 @@ và có một dấu hiệu riêng: lần đầu bị lừa, từ lần sau là k
   tiếng bẻ cong không gian, tiếng suýt chết) được tổng hợp bằng script, không dùng bản ghi của bên
   thứ ba. Hình ảnh dùng lại sprite gốc, đổi màu và chuyển động bằng code.
 
+**Mạng và vật phẩm** (`World.ts`, số liệu ở `LIVES` và `POWERS` trong `GameConfig.ts`)
+
+- **3 mạng** mỗi lượt. Trúng vật cản thì mất một mạng, thế giới chậm lại một nhịp và rái cá nhấp nháy,
+  không thể bị thương trong 1,6 giây. Hết mạng mới game over.
+- Vật phẩm nằm trên đường, chạy qua là nhặt; mỗi level có một cái, ở khoảng giữa level (chừng 2 cái
+  mỗi phút). Tỉ lệ ra ở `POWERS.weights`: nam châm 4, x2 3, sao 1,5, tim 1,5 khi thiếu một mạng và 4
+  khi chỉ còn một mạng; không ra cùng một loại hai lần liền. `npx tsx tests/balance.ts` đo lại tỉ lệ
+  này và độ dài lượt chơi bằng một bot hay mắc lỗi:
+
+| Vật phẩm | Tác dụng |
+|---|---|
+| Sao | 5 giây bất tử, tia sét quanh người: đụng vật cản nào là đè bẹp vật cản đó, +5 |
+| Nam châm | 9 giây: xu và gem trong bán kính 380 px tự bay về (gem chạy trốn thì không) |
+| x2 | 10 giây: mọi điểm nhân đôi (cộng dồn với rush) |
+| Tim | +1 mạng; chỉ xuất hiện khi đang thiếu mạng |
+
+- HUD hiện tim và số giây còn lại của từng vật phẩm. Test chạy bot với 1 mạng, nên mọi lượt vẫn qua
+  được mà không cần trúng đòn nào.
+
 **Giẫm, suýt chết** (`World.ts`)
 
 - **Giẫm**: lao xuống (↓ / vuốt xuống) trúng bất kỳ vật cản nào (nấm, cây, ong) *từ trên xuống* thì nó bẹp dí,

@@ -14,6 +14,8 @@ Game chạy vô tận: điều khiển chú rái cá Bop vượt qua nấm, cây
 | Tạm dừng / tiếp tục | ESC, P | Nút pause |
 | Toàn màn hình (mobile) | | Nút bốn góc cạnh các nút HUD |
 
+Mỗi lượt có 3 mạng. Trên đường có vật phẩm: sao (bất tử), nam châm (hút xu), x2 (nhân đôi điểm) và tim (hồi mạng).
+
 ## Hai phiên bản trong repo
 
 | Thư mục | Nội dung |

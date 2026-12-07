@@ -4,7 +4,11 @@ import { Rect, rect } from './Geometry';
  * Data for every obstacle and pickup, ported from ObstacleAndItemProperties.cpp.
  * Hitboxes are offsets from the sprite's top-left corner, in pixels.
  */
-export type EntityKind = 'ground' | 'air' | 'coin' | 'gem';
+export type EntityKind = 'ground' | 'air' | 'coin' | 'gem' | 'power';
+
+/** The power-ups (see POWERS): a power-up's def has one of these as its id. */
+export type PowerId = 'star' | 'magnet' | 'double' | 'heart';
+export const POWER_IDS: readonly PowerId[] = ['star', 'magnet', 'double', 'heart'];
 
 export interface EntityDef {
     id: string;
@@ -95,7 +99,15 @@ export const COINS: readonly EntityDef[] = ['coinama', 'coinazu', 'coinroj', 'co
 export const GEMS: readonly EntityDef[] = ['monedad', 'monedap', 'monedar']
     .map((n) => def(n, 'gem', `textures/pickups/${n}`, 48, 48, GEM_HITBOX, 5));
 
-export const ALL_ENTITY_DEFS: readonly EntityDef[] = [...OBSTACLES, ...COINS, ...GEMS];
+/** Drawn by tools/items.py. */
+export const POWERUPS: readonly EntityDef[] = POWER_IDS
+    .map((id) => def(id, 'power', `textures/pickups/power_${id}`, 48, 48, [r(2, 2, 44, 44)]));
+
+export function powerDef(id: PowerId): EntityDef {
+    return POWERUPS[POWER_IDS.indexOf(id)];
+}
+
+export const ALL_ENTITY_DEFS: readonly EntityDef[] = [...OBSTACLES, ...COINS, ...GEMS, ...POWERUPS];
 
 /** Player hitboxes, offsets from the 200x160 frame's top-left (gCharacter.cpp). */
 export const PLAYER_RUN_HITBOXES: readonly (readonly Rect[])[] = [

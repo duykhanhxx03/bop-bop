@@ -1,4 +1,6 @@
-import { Color, EventTouch, Label, Node, screen, SpriteFrame, sys, Tween, tween, UIOpacity, UITransform, Vec3 } from 'cc';
+import { Color, EventTouch, Label, Node, screen, Sprite, SpriteFrame, sys, Tween, tween, UIOpacity, UITransform, Vec3 } from 'cc';
+import { POWER_IDS, powerDef, PowerId } from '../core/Catalog';
+import { LIVES } from '../core/GameConfig';
 import { Assets, TEX } from '../game/Assets';
 import { fxFrames, paint } from '../game/Fx';
 import { makeLabel, makeNode, makeSprite, place } from '../game/NodeKit';
@@ -45,6 +47,12 @@ function fullscreenFrame(leave: boolean): SpriteFrame {
     });
 }
 
+/** Hearts and running power-ups, under the buttons: sizes and spacing, px. */
+const STATUS = { x: 34, y: 92, heart: 40, heartStep: 46, gap: 26, power: 40, powerStep: 96 };
+const HEART_LOST = new Color(40, 30, 40, 130);
+type Timed = Exclude<PowerId, 'heart'>;
+const TIMED: readonly Timed[] = POWER_IDS.filter((id): id is Timed => id !== 'heart');
+
 /** Game-space y of the bottom edge of the screen. */
 const SCREEN_BOTTOM = 720;
 
@@ -82,6 +90,12 @@ export class Hud {
     private readonly diveButton: Node | null = null;
     private readonly fullscreen: SpriteButton | null = null;
     private inGame = false;
+    private readonly status: Node;
+    private readonly hearts: Sprite[] = [];
+    private readonly timers: Record<Timed, { node: Node; label: Label }>;
+    private shownLives = -1;
+    private shownTimers = '';
+    private shownScale = -1;
     private bannerNode: Node | null = null;
     private bannerX = 0;
     private bannerY = 0;
@@ -133,6 +147,25 @@ export class Hud {
             }
         }
 
+        // Lives as hearts, then the power-ups that are running, each with its seconds left.
+        this.status = makeNode('Status', this.node);
+        const heart = assets.frame(powerDef('heart').texture);
+        for (let i = 0; i < LIVES.max; i++) {
+            const sprite = makeSprite(`Heart${i}`, this.status, heart, STATUS.x + i * STATUS.heartStep, 0);
+            sprite.node.setScale(STATUS.heart / 48, STATUS.heart / 48, 1);
+            this.hearts.push(sprite);
+        }
+        const timers = {} as Record<Timed, { node: Node; label: Label }>;
+        for (const id of TIMED) {
+            const node = makeNode(`Timer-${id}`, this.status);
+            const icon = makeSprite('Icon', node, assets.frame(powerDef(id).texture), 0, 0);
+            icon.node.setScale(STATUS.power / 48, STATUS.power / 48, 1);
+            const label = makeLabel('Seconds', node, assets.font, FONT.small, '', STATUS.power + 6, 4, 0, 1);
+            node.active = false;
+            timers[id] = { node, label };
+        }
+        this.timers = timers;
+
         this.best = makeLabel('Best', this.node, assets.font, FONT.normal, '', 0, 0, 0.5, 1);
         this.score = makeLabel('Score', this.node, assets.font, FONT.normal, '', 0, 0, 1, 1);
         this.multiplier = makeLabel('Multiplier', this.node, assets.font, FONT.small, '', 0, 0, 1, 1, HOT);
@@ -143,6 +176,7 @@ export class Hud {
         this.top = vp.top;
         this.width = vp.width;
         if (this.diveButton) place(this.diveButton, DIVE_MARGIN + DIVE_SIZE / 2, SCREEN_BOTTOM - DIVE_MARGIN - DIVE_SIZE / 2);
+        place(this.status, 0, vp.top + STATUS.y);
         this.placeFullscreen();
         place(this.best.node, vp.centerX, vp.top + 10);
         place(this.score.node, vp.width - 20, vp.top + 10);
@@ -157,6 +191,7 @@ export class Hud {
         this.buttons.active = inGame;
         this.inGame = inGame;
         if (this.diveButton) this.diveButton.active = inGame;
+        this.status.active = inGame;
         this.placeFullscreen();
         this.score.node.active = inGame;
         this.setMultiplier(1);
@@ -199,7 +234,8 @@ export class Hud {
     collect(x: number, y: number, gem: boolean): void {
         const spark = makeSprite('Spark', this.fx, fxFrames().glow, x, y, 0.5, 0.5);
         spark.color = gem ? COOL : GOLD;
-        spark.node.setScale(0.7, 0.7, 1);
+        spark.node.setScale(0.45, 0.45, 1);
+        spark.node.addComponent(UIOpacity).opacity = 170;
         const to = this.score.node.position.clone().add(new Vec3(-40, -28, 0));
         // An arc: sideways at an even pace, upwards with a swing.
         const from = spark.node.position.clone();
@@ -218,7 +254,7 @@ export class Hud {
                 const node = this.score.node;
                 if (!node.isValid) return;
                 Tween.stopAllByTarget(node);
-                node.setScale(1.22, 1.22, 1);
+                node.setScale(1.08, 1.08, 1);
                 tween(node).to(0.18, { scale: Vec3.ONE }, { easing: 'quadOut' }).start();
             })
             .start();
@@ -226,7 +262,39 @@ export class Hud {
 
     /** Shows "x2" under the score while points are multiplied. */
     setMultiplier(scale: number): void {
+        if (scale === this.shownScale) return;
+        this.shownScale = scale;
         this.multiplier.string = scale > 1 ? `x${scale}` : '';
+    }
+
+    /** Hearts for the lives left, and the seconds left of each running power-up. */
+    setStatus(lives: number, powers: Readonly<Record<Timed, number>>): void {
+        if (lives !== this.shownLives) {
+            const lost = lives < this.shownLives;
+            this.shownLives = lives;
+            this.hearts.forEach((heart, i) => {
+                heart.color = i < lives ? WHITE : HEART_LOST;
+                // The heart that has just changed hands makes itself seen.
+                if (i !== (lost ? lives : lives - 1) || !this.inGame) return;
+                const k = STATUS.heart / 48;
+                Tween.stopAllByTarget(heart.node);
+                heart.node.setScale(k * 1.7, k * 1.7, 1);
+                tween(heart.node).to(0.3, { scale: new Vec3(k, k, 1) }, { easing: 'backOut' }).start();
+            });
+        }
+        const seconds = TIMED.map((id) => Math.ceil(powers[id]));
+        const key = seconds.join(',');
+        if (key === this.shownTimers) return;
+        this.shownTimers = key;
+        let x = STATUS.x + LIVES.max * STATUS.heartStep + STATUS.gap;
+        TIMED.forEach((id, i) => {
+            const { node, label } = this.timers[id];
+            node.active = seconds[i] > 0;
+            if (!node.active) return;
+            label.string = `${seconds[i]}`;
+            place(node, x, 0);
+            x += STATUS.powerStep;
+        });
     }
 
     /**

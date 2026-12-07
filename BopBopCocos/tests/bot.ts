@@ -4,13 +4,20 @@
  */
 import { RunSetup } from '../assets/scripts/core/Director';
 import { advance, Entity, isSolid } from '../assets/scripts/core/Entity';
-import { PLAYER, SCREEN_W, SPEED } from '../assets/scripts/core/GameConfig';
+import { LIVES, PLAYER, SCREEN_W, SPEED } from '../assets/scripts/core/GameConfig';
 import { hitboxesOverlap } from '../assets/scripts/core/Geometry';
 import { Player, PlayerState } from '../assets/scripts/core/Player';
 import { Rng } from '../assets/scripts/core/Random';
 import { tempoFor, World, WorldEvent } from '../assets/scripts/core/World';
 
 export const DT = 1 / 60;
+
+/**
+ * The tests play with a single life unless they say otherwise: a run that a bot finishes
+ * without ever being hit is the stronger proof, and one hit still means one crash.
+ */
+export const LIVES_IN_THE_GAME = LIVES.start;
+LIVES.start = 1;
 
 export const HOLDS = [10, 0.14, 0];
 export const MARGIN = 12;

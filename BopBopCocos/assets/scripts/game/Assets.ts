@@ -41,7 +41,15 @@ const BGM_PATH = 'audio/bgm';
 const SFX_PATHS: Record<Sfx, string> = {
     jump: 'audio/jumpsound',
     lose: 'audio/losesound',
-    gain: 'audio/gainsound',
+    coin0: 'audio/coin0',
+    coin1: 'audio/coin1',
+    coin2: 'audio/coin2',
+    coin3: 'audio/coin3',
+    coin4: 'audio/coin4',
+    coin5: 'audio/coin5',
+    coin6: 'audio/coin6',
+    coin7: 'audio/coin7',
+    gem: 'audio/gem',
     pass: 'audio/passsound',
     // The trick sounds are synthesised (a spring, a slide whistle, two blips, a wah-wah,
     // an engine, a cork, a splat, reality folding over, a near miss).

@@ -1,6 +1,6 @@
-import { AIR_OBSTACLES, COINS, EntityDef, GEMS, GROUND_OBSTACLES } from './Catalog';
+import { AIR_OBSTACLES, COINS, EntityDef, GEMS, GROUND_OBSTACLES, powerDef, PowerId } from './Catalog';
 import { Trick } from './Entity';
-import { OBSTACLE_BOTTOM_Y, STAGE, STOMP, TRICKS } from './GameConfig';
+import { LIVES, OBSTACLE_BOTTOM_Y, POWERS, STAGE, STOMP, TRICKS } from './GameConfig';
 import { Player, PLAYER_GROUND_TOP } from './Player';
 import { Rng } from './Random';
 
@@ -54,6 +54,8 @@ export interface StageContext {
     tempo: number;
     /** Moon gravity will be on when the otter gets there. */
     moon: boolean;
+    /** Lives the otter has left (a heart is only offered to one that misses some). */
+    lives?: number;
 }
 
 /** What makes this run different from the player's previous ones. */
@@ -235,6 +237,7 @@ export class Director {
     level = 1;
     private queue: BeatMaker[] = [];
     private lastScene = '';
+    private lastPower: PowerId | null = null;
     private setup: RunSetup = { run: 1, opener: 0, themes: [] };
 
     constructor(private readonly rng: Rng) {}
@@ -249,6 +252,7 @@ export class Director {
         this.level = 1;
         this.queue = [];
         this.lastScene = '';
+        this.lastPower = null;
         this.writeLevel();
     }
 
@@ -274,7 +278,10 @@ export class Director {
             const opener = OPENERS[this.setup.run <= 1 ? FIRST_OPENER : wrap(this.setup.opener, OPENERS.length)];
             for (const name of opener.scenes) scenes.push(this.named(name));
             this.lastScene = '';
-            for (let i = 0; i < 4; i++) scenes.push(this.draw(WARM_UP));
+            for (let i = 0; i < 4; i++) {
+                if (i === 2) scenes.push(s.power);
+                scenes.push(this.draw(WARM_UP));
+            }
             scenes.push(s.bonus(2));
         } else if (L - 2 < themed) {
             const theme = THEMES[wrap(this.setup.themes[L - 2], THEMES.length)];
@@ -282,7 +289,11 @@ export class Director {
             if (theme.mod) effects.push({ type: 'mod', mod: theme.mod, on: true, quiet: true });
             scenes.push(s.effects(0.4, ...effects));
             if (theme.tip) scenes.push(s.effects(1.1, { type: 'banner', text: theme.tip }));
-            for (let i = 0; i < this.sceneCount(); i++) scenes.push(this.draw(theme.pool));
+            const slot = this.powerSlot();
+            for (let i = 0; i < this.sceneCount(); i++) {
+                if (i === slot) scenes.push(s.power);
+                scenes.push(this.draw(theme.pool));
+            }
             scenes.push(this.finale(theme.finale));
             if (theme.mod) scenes.push(s.effects(0.5, { type: 'mod', mod: theme.mod, on: false }));
             scenes.push(s.bonus(3));
@@ -291,13 +302,23 @@ export class Director {
             const mod = this.rng.chance(0.35) ? this.rng.pick(LATE_MODS) : undefined;
             scenes.push(s.effects(0.4, { type: 'level', level: L, title: `LEVEL ${L}: ${title}` }));
             if (mod) scenes.push(s.effects(1.1, { type: 'mod', mod, on: true }));
-            for (let i = 0; i < this.sceneCount(); i++) scenes.push(this.draw(EVERYTHING));
+            const slot = this.powerSlot();
+            for (let i = 0; i < this.sceneCount(); i++) {
+                if (i === slot) scenes.push(s.power);
+                scenes.push(this.draw(EVERYTHING));
+            }
             scenes.push(this.finale(L % 2 === 0 ? 'rush' : 'swarm'));
             if (mod) scenes.push(s.effects(0.5, { type: 'mod', mod, on: false }));
             scenes.push(s.bonus(3));
         }
 
         for (const scene of scenes) this.queue.push(...scene());
+    }
+
+    /** A level has one power-up, before one of the scenes of its middle third: not on a beat. */
+    private powerSlot(): number {
+        const n = this.sceneCount();
+        return this.rng.int(Math.floor(n / 3), Math.floor((2 * n) / 3));
     }
 
     private sceneCount(): number {
@@ -614,6 +635,23 @@ export class Director {
             beats.push((c) => ({ wait: this.gap(c) * 0.5, items: [], effects: [{ type: 'rush', on: false }] }));
             return beats;
         },
+
+        /**
+         * A power-up on the road, with nothing near it: run through it. Which one is decided
+         * when it appears (POWERS.weights); a heart only comes to an otter that has lost a life.
+         */
+        power: (): BeatMaker[] => [(c) => {
+            const lives = c.lives ?? LIVES.max;
+            const w = POWERS.weights;
+            const heart = lives >= LIVES.max ? 0 : lives <= 1 ? w.lastHeart : w.heart;
+            const draw: { id: PowerId; weight: number }[] = [
+                { id: 'magnet', weight: w.magnet }, { id: 'double', weight: w.double },
+                { id: 'star', weight: w.star }, { id: 'heart', weight: heart },
+            ];
+            const id = this.rng.pickWeighted(draw.filter((d) => d.id !== this.lastPower && d.weight > 0)).id;
+            this.lastPower = id;
+            return { wait: this.gap(c) * 0.7, items: [{ def: powerDef(id), dx: 0, y: STAGE.groundCoinY }], effects: [] };
+        }],
 
         /** After the finale: the pace drops and coins rain, nothing to dodge. */
         bonus: (waves: number): Scene => () => {

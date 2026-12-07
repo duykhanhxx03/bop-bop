@@ -1,6 +1,7 @@
 import { Beat, Director, Mod, RunSetup, StageContext, StageEffect } from './Director';
 import { advance, Entity, Gag, isLeaving, isSolid, isStompable, makeEntity } from './Entity';
-import { PHYSICS, PLAYER, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from './GameConfig';
+import { PowerId } from './Catalog';
+import { LIVES, PHYSICS, PLAYER, POWERS, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from './GameConfig';
 import { hitboxesOverlap, moveTowards } from './Geometry';
 import { Player, PlayerState } from './Player';
 import { Rng } from './Random';
@@ -24,7 +25,15 @@ export type WorldEvent =
     | { type: 'close'; entity: Entity; points: number }
     /** A world modifier went on or off (`quiet`: the level title already says so). */
     | { type: 'mod'; mod: Mod; on: boolean; quiet: boolean }
-    /** The otter hit `by`; the world brakes while it tumbles away. */
+    /** The otter hit `by` and lost a life; it has `lives` left and cannot be hurt for a moment. */
+    | { type: 'hurt'; by: Entity; lives: number }
+    /** A power-up was picked up (`spare`: a heart with no life missing, paid in points). */
+    | { type: 'power'; power: PowerId; entity: Entity; spare: boolean }
+    /** A timed power-up ran out. */
+    | { type: 'powerEnd'; power: PowerId }
+    /** Under a star the otter ran `entity` over. */
+    | { type: 'smash'; entity: Entity; points: number }
+    /** The otter hit `by` with its last life; the world brakes while it tumbles away. */
     | { type: 'crash'; by: Entity }
     /** The crash has played out. */
     | { type: 'gameOver' };
@@ -54,8 +63,13 @@ const STOMP_REACH = 12;
 const CLOSE_MARGIN = 14;
 const CLOSE_RANGE = 320;
 const CLOSE_PAID = 2;
-/** Where the otter's body starts in its frame. */
+/** Where the otter's body starts in its frame, and its middle. */
 const OTTER_BACK = 60;
+const OTTER_CENTRE = { x: 118, y: 126 };
+
+/** The power-ups that last a while. */
+export type TimedPower = Exclude<PowerId, 'heart'>;
+const TIMED: readonly TimedPower[] = ['star', 'magnet', 'double'];
 
 /**
  * The whole run: player, obstacles, pickups, speed and score. No engine code here, so it
@@ -78,6 +92,12 @@ export class World {
     scoreScale = 1;
     /** World modifiers in force (see MODS and the view). */
     readonly mods: Record<Mod, boolean> = { mirror: false, flip: false, moon: false, fog: false };
+    /** Hits the otter can still take. */
+    lives = LIVES.start;
+    /** Seconds left during which a hit does not count (after a hit). */
+    hurtTime = 0;
+    /** Seconds left of each timed power-up. */
+    readonly powers: Record<TimedPower, number> = { star: 0, magnet: 0, double: 0 };
     /** Width of the visible area, px: things spawn just beyond it. */
     viewWidth = SCREEN_W;
 
@@ -113,6 +133,11 @@ export class World {
         return Math.floor(this.points);
     }
 
+    /** What every point is multiplied by: the script's scale and the x2 power-up. */
+    get scale(): number {
+        return this.scoreScale * (this.powers.double > 0 ? POWERS.doubleScale : 1);
+    }
+
     get targetSpeed(): number {
         return cruiseSpeed(this.distance) * this.speedScale;
     }
@@ -140,6 +165,9 @@ export class World {
         this.scriptScale = 1;
         this.scriptMoon = false;
         this.combo = 0;
+        this.lives = LIVES.start;
+        this.hurtTime = 0;
+        this.powers.star = this.powers.magnet = this.powers.double = 0;
         this.mods.mirror = this.mods.flip = this.mods.moon = this.mods.fog = false;
         this.marks.length = 0;
         this.pending = null;
@@ -173,7 +201,13 @@ export class World {
         this.speed = moveTowards(this.speed, target, (target > this.speed ? SPEED.accel : SPEED.decel) * dt);
         const dx = this.speed * dt;
         this.distance += dx;
-        this.points += (dx / SCORE.pxPerPoint) * this.scoreScale;
+        this.points += (dx / SCORE.pxPerPoint) * this.scale;
+        this.hurtTime = Math.max(0, this.hurtTime - dt);
+        for (const power of TIMED) {
+            if (this.powers[power] <= 0) continue;
+            this.powers[power] = Math.max(0, this.powers[power] - dt);
+            if (this.powers[power] === 0) events.push({ type: 'powerEnd', power });
+        }
 
         const p = this.player;
         this.lastY = p.y;
@@ -202,6 +236,7 @@ export class World {
             this.untilNext += width + this.pending.wait * Math.max(this.speed, this.targetSpeed, c.speed);
         }
 
+        if (this.powers.magnet > 0) this.pull(dt);
         this.collectPickups(events);
 
         const hit = this.hitObstacle();
@@ -209,11 +244,26 @@ export class World {
             hit.squashed = true;
             hit.progress = 0;
             this.combo++;
-            const points = STOMP.points * this.combo * this.scoreScale;
+            const points = STOMP.points * this.combo * this.scale;
             this.points += points;
             p.bounce(this.tempo, STOMP.bounce);
             events.push({ type: 'stomp', entity: hit, combo: this.combo, points });
+        } else if (hit && this.powers.star > 0) {
+            // Under a star the otter is the obstacle.
+            hit.squashed = true;
+            hit.progress = 0;
+            const points = POWERS.smash * this.scale;
+            this.points += points;
+            events.push({ type: 'smash', entity: hit, points });
+        } else if (hit && this.hurtTime > 0) {
+            // Still seeing stars from the last one: this one does not count.
+        } else if (hit && this.lives > 1) {
+            this.lives--;
+            this.hurtTime = LIVES.hurtTime;
+            this.speed *= LIVES.hurtSlow;
+            events.push({ type: 'hurt', by: hit, lives: this.lives });
         } else if (hit) {
+            this.lives = 0;
             this.phase = Phase.Crashing;
             p.crash();
             events.push({ type: 'crash', by: hit });
@@ -248,7 +298,7 @@ export class World {
                 if (close) o.grazed = 1;
             } else if (o.x + o.def.frameW < p.x + OTTER_BACK) {
                 o.grazed = CLOSE_PAID;
-                const points = SCORE.close * this.scoreScale;
+                const points = SCORE.close * this.scale;
                 this.points += points;
                 events.push({ type: 'close', entity: o, points });
             }
@@ -269,7 +319,7 @@ export class World {
 
     private context(): StageContext {
         const speed = Math.max(SPEED.start, cruiseSpeed(this.distance) * this.scriptScale);
-        return { speed, tempo: tempoFor(speed), moon: this.scriptMoon };
+        return { speed, tempo: tempoFor(speed), moon: this.scriptMoon, lives: this.lives };
     }
 
     /** Spawns a beat's items and lays its effects on the road; returns the beat's width in px. */
@@ -292,7 +342,7 @@ export class World {
         }
         const origin = this.viewWidth + STAGE.spawnMargin - minX;
         for (const it of beat.items) {
-            const pickup = (it.def.kind === 'coin' || it.def.kind === 'gem') && it.trick !== 'cursed';
+            const pickup = (it.def.kind === 'coin' || it.def.kind === 'gem' || it.def.kind === 'power') && it.trick !== 'cursed';
             const list = pickup ? this.pickups : this.obstacles;
             list.push(makeEntity(this.nextId++, it.def, origin + it.dx, it.y, it.trick));
         }
@@ -342,13 +392,49 @@ export class World {
         const boxes = p.hitboxes;
         for (let i = this.pickups.length - 1; i >= 0; i--) {
             const e = this.pickups[i];
-            if (hitboxesOverlap(boxes, p.x, p.y, e.def.hitboxes, e.x, e.y)) {
+            if (!hitboxesOverlap(boxes, p.x, p.y, e.def.hitboxes, e.x, e.y)) continue;
+            if (e.def.kind === 'power') {
+                this.pickups.splice(i, 1);
+                this.take(e, events);
+                continue;
+            }
+            {
                 const worth = e.trick === 'runner' ? TRICKS.runnerPoints : e.def.kind === 'gem' ? SCORE.gem : SCORE.coin;
-                const points = worth * this.scoreScale;
+                const points = worth * this.scale;
                 this.points += points;
                 this.pickups.splice(i, 1);
                 events.push({ type: 'pickup', entity: e, points });
             }
+        }
+    }
+
+    private take(e: Entity, events: WorldEvent[]): void {
+        const power = e.def.id as PowerId;
+        let spare = false;
+        if (power === 'heart') {
+            spare = this.lives >= LIVES.max;
+            if (spare) this.points += POWERS.spareHeart * this.scale;
+            else this.lives++;
+        } else {
+            this.powers[power] = POWERS[power];
+        }
+        events.push({ type: 'power', power, entity: e, spare });
+    }
+
+    /** The magnet: coins and gems near the otter fly to it. */
+    private pull(dt: number): void {
+        const cx = this.player.x + OTTER_CENTRE.x;
+        const cy = this.player.y + OTTER_CENTRE.y;
+        for (const e of this.pickups) {
+            // Not the power-ups, and not a gem that runs away: that one has to be caught.
+            if (e.def.kind === 'power' || e.trick) continue;
+            const dx = cx - (e.x + e.def.frameW / 2);
+            const dy = cy - (e.y + e.def.frameH / 2);
+            const d = Math.hypot(dx, dy);
+            if (d > POWERS.magnetRange || d < 1) continue;
+            const step = Math.min(d, POWERS.magnetPull * dt);
+            e.x += (dx / d) * step;
+            e.y += (dy / d) * step;
         }
     }
 

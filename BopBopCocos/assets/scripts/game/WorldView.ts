@@ -1,7 +1,7 @@
 import { Color, Graphics, Node, Sprite, SpriteFrame, UIOpacity, UITransform } from 'cc';
 import { ALL_ENTITY_DEFS, EntityDef } from '../core/Catalog';
 import { Gag } from '../core/Entity';
-import { GROUND_Y, MODS, OBSTACLE_BOTTOM_Y, PHYSICS, PLAYER, SCREEN_H, SCREEN_W, SPEED, TRICKS } from '../core/GameConfig';
+import { GROUND_Y, MODS, OBSTACLE_BOTTOM_Y, PHYSICS, PLAYER, POWERS, SCREEN_H, SCREEN_W, SPEED, TRICKS } from '../core/GameConfig';
 import { PlayerState } from '../core/Player';
 import { Entity, entityFrame, Phase, World } from '../core/World';
 import { Assets, TEX } from './Assets';
@@ -224,6 +224,85 @@ const GOLD = new Color(255, 226, 110, 255);
 const GEM = new Color(170, 235, 255, 255);
 const HURT = new Color(255, 150, 110, 255);
 const CURSE = new Color(170, 60, 230, 255);
+/** The light around each power-up, and around the otter while it has it. */
+const POWER_COLORS: Record<string, Color> = {
+    star: new Color(255, 214, 90, 255),
+    magnet: new Color(120, 190, 255, 255),
+    double: new Color(120, 190, 255, 255),
+    heart: new Color(255, 130, 140, 255),
+};
+/** Blinks a second while the otter cannot be hurt, and while a power-up is running out. */
+const BLINK_RATE = 9;
+
+/** The star's lightning: bolts crawl over the otter and are drawn anew this many times a second. */
+const BOLT = {
+    rate: 16,
+    count: 3,
+    /** Half-size of the oval they run on, px, and how far a joint strays from it. */
+    rx: 90,
+    ry: 52,
+    jitter: 13,
+    /** A bolt spans this much of the oval, radians, in this many pieces. */
+    arc: [0.7, 1.5],
+    pieces: 7,
+    glow: new Color(255, 214, 92, 90),
+    core: new Color(255, 250, 222, 235),
+};
+
+/** Lightning around the otter while the star lasts. */
+class Bolts {
+    readonly node: Node;
+    private readonly graphics: Graphics;
+    private tick = -1;
+
+    constructor(parent: Node) {
+        this.node = makeNode('Bolts', parent);
+        this.graphics = this.node.addComponent(Graphics);
+        this.graphics.lineJoin = Graphics.LineJoin.ROUND;
+        this.graphics.lineCap = Graphics.LineCap.ROUND;
+        this.node.active = false;
+    }
+
+    /** @param left seconds of star left: the clock the bolts are redrawn on */
+    sync(left: number, faint: boolean): void {
+        const tick = Math.floor(left * BOLT.rate);
+        if (tick === this.tick) return;
+        this.tick = tick;
+        const g = this.graphics;
+        g.clear();
+        const count = faint ? 1 : BOLT.count;
+        const paths: number[][] = [];
+        for (let b = 0; b < count; b++) {
+            const from = Math.random() * Math.PI * 2;
+            const arc = BOLT.arc[0] + Math.random() * (BOLT.arc[1] - BOLT.arc[0]);
+            const path: number[] = [];
+            for (let i = 0; i <= BOLT.pieces; i++) {
+                const a = from + (arc * i) / BOLT.pieces;
+                // The ends stay on the oval; the joints between them stray.
+                const stray = i === 0 || i === BOLT.pieces ? 0 : (Math.random() * 2 - 1) * BOLT.jitter;
+                path.push(Math.cos(a) * (BOLT.rx + stray), Math.sin(a) * (BOLT.ry + stray));
+            }
+            // Now and then a short branch leaves the bolt outwards.
+            if (Math.random() < 0.5) {
+                const k = 2 * (1 + Math.floor(Math.random() * (BOLT.pieces - 1)));
+                const x = path[k];
+                const y = path[k + 1];
+                paths.push([x, y, x * 1.14 + (Math.random() * 2 - 1) * 10, y * 1.14 + (Math.random() * 2 - 1) * 10, x * 1.3, y * 1.3]);
+            }
+            paths.push(path);
+        }
+        // A soft wide stroke under a thin bright one.
+        for (const [width, color] of [[8, BOLT.glow], [3, BOLT.core]] as [number, Color][]) {
+            g.lineWidth = width;
+            g.strokeColor = color;
+            for (const path of paths) {
+                g.moveTo(path[0], path[1]);
+                for (let i = 2; i < path.length; i += 2) g.lineTo(path[i], path[i + 1]);
+            }
+            g.stroke();
+        }
+    }
+}
 const SHADOW = new Color(0, 0, 0, 255);
 const DIVE_TRAIL = new Color(190, 230, 255, 255);
 const RUSH_TRAIL = new Color(255, 200, 130, 255);
@@ -293,6 +372,11 @@ export class WorldView {
     private readonly shadows: Followers;
     private readonly glows: Followers;
     private readonly otterShadow: Sprite;
+    /** The light of a power-up around the otter. */
+    private readonly aura: Sprite;
+    private readonly auraColor = new Color();
+    private readonly bolts: Bolts;
+    private readonly otterColor = new Color(255, 255, 255, 255);
     private readonly lantern: Sprite;
     private readonly trail: { sprite: Sprite; age: number; x: number }[] = [];
     private readonly trailColor = new Color();
@@ -370,7 +454,10 @@ export class WorldView {
             sprite.node.active = false;
             this.trail.push({ sprite, age: TRAIL_LIFE, x: 0 });
         }
+        this.aura = makeSprite('Aura', this.stage, fx.glow, 0, 0, 0.5, 0.5);
+        this.aura.node.active = false;
         this.player = makeSprite('Otter', this.stage, this.playerFrames.idle[0], 0, 0, 0.5, 0);
+        this.bolts = new Bolts(this.stage);
         this.particles = new Particles(this.stage);
         this.fog = new FogView(this.stage);
     }
@@ -433,11 +520,43 @@ export class WorldView {
 
     /** Sparkles where something was picked up. */
     onPickup(e: Entity): void {
-        const color = e.def.kind === 'gem' ? GEM : GOLD;
+        const gem = e.def.kind === 'gem';
+        const color = gem ? GEM : GOLD;
         const x = e.x + e.def.frameW / 2;
         const y = e.y + e.def.frameH / 2;
-        burst.stars(this.particles, x, y, e.def.kind === 'gem' ? 9 : 6, 260, color);
-        burst.pop(this.particles, x, y, 130, color);
+        // The thing itself lifts off and fades: taken, not blown up.
+        const frame = this.frames.get(e.def)?.[entityFrame(e)];
+        if (frame) this.particles.emit({ frame, x, y, vy: -190, drag: 3, life: 0.26, size: e.def.frameW, endSize: e.def.frameW * 1.25, color: WHITE, alpha: 0.9, scroll: 0.6 });
+        burst.stars(this.particles, x, y, gem ? 5 : 3, gem ? 200 : 150, color, gem ? 20 : 15);
+    }
+
+    /** A power-up was taken: its light bursts, and the lens swells for a moment. */
+    onPower(e: Entity): void {
+        const color = POWER_COLORS[e.def.id];
+        const x = e.x + e.def.frameW / 2;
+        const y = e.y + e.def.frameH / 2;
+        burst.stars(this.particles, x, y, 7, 300, color, 24);
+        burst.ring(this.particles, x, y, 220, color, 0.4);
+        this.lens?.kick(0.05);
+    }
+
+    /** A hit that cost a life: felt, but not the end. */
+    onHurt(): void {
+        const p = this.world?.player;
+        if (!p) return;
+        burst.stars(this.particles, p.x + 150, p.y + 120, 10, 400, HURT, 28);
+        burst.ring(this.particles, p.x + 150, p.y + 120, 220, WHITE, 0.3);
+        this.shake(0.6);
+        this.lens?.kick(-0.12);
+        this.lens?.jolt(0.004);
+    }
+
+    /** Under a star the otter ran something over. */
+    onSmash(e: Entity): void {
+        const x = e.x + e.def.frameW / 2;
+        burst.stars(this.particles, x, e.y + e.def.frameH / 2, 8, 380, POWER_COLORS.star, 26);
+        burst.dust(this.particles, x, e.def.kind === 'air' ? e.y + 20 : GROUND_Y - 4, 6, 200, DUST);
+        this.shake(0.2);
     }
 
     /** Something got squashed: a shock wave, stars, and the camera feels it. */
@@ -660,6 +779,7 @@ export class WorldView {
     /** A gentle float for the things that hang in the air: coins, gems, honest bees. */
     private bob(e: Entity): number {
         if (e.squashed) return 0;
+        if (e.def.kind === 'power') return 7 * Math.sin(e.animTime * 4 + e.id);
         if (e.def.kind === 'coin' || e.def.kind === 'gem') return e.trick === 'runner' ? 0 : 4 * Math.sin(e.animTime * 3.4 + e.id * 0.8);
         return e.def.kind === 'air' && !e.trick ? 3 * Math.sin(e.animTime * 7 + e.id) : 0;
     }
@@ -668,6 +788,16 @@ export class WorldView {
     private adorn(e: Entity, world: World): void {
         const { frameW, frameH } = e.def;
         const cx = e.x + frameW / 2;
+        if (e.def.kind === 'power') {
+            const pulse = 0.5 + 0.5 * Math.sin(e.animTime * 6);
+            const glow = this.glows.get(e.id);
+            const color = POWER_COLORS[e.def.id];
+            this.haloColor.set(color.r, color.g, color.b, Math.round(80 + 40 * pulse));
+            glow.color = this.haloColor;
+            glow.node.setScale((150 + 24 * pulse) / 64, (150 + 24 * pulse) / 64, 1);
+            place(glow.node, cx, e.y + frameH / 2 - this.bob(e));
+            return;
+        }
         if (e.def.kind === 'coin' || e.def.kind === 'gem') {
             const cursed = e.trick === 'cursed';
             const pulse = 0.5 + 0.5 * Math.sin(e.animTime * 5 + e.id);
@@ -808,6 +938,35 @@ export class WorldView {
         place(node, e.x + (frameW * (1 - sx)) / 2 + shift, e.y + frameH * (1 - sy) - lift - this.bob(e));
     }
 
+    /** The otter blinks while it cannot be hurt; a star or a magnet shows as light around it,
+     *  and the star as lightning too. */
+    private syncPowers(world: World): void {
+        const p = world.player;
+        const blink = world.running && world.hurtTime > 0 && Math.floor(world.hurtTime * BLINK_RATE) % 2 === 0;
+        this.otterColor.a = blink ? 90 : 255;
+        this.player.color = this.otterColor;
+
+        const power = world.powers.star > 0 ? 'star' : world.powers.magnet > 0 ? 'magnet' : null;
+        const node = this.aura.node;
+        node.active = world.running && power !== null;
+        this.bolts.node.active = node.active && power === 'star';
+        if (!node.active || !power) return;
+        const left = world.powers[power];
+        // It flickers when it is about to go out.
+        const fading = left < POWERS.warning && Math.floor(left * BLINK_RATE) % 2 === 0;
+        if (power === 'star') {
+            this.bolts.sync(left, left < POWERS.warning);
+            place(this.bolts.node, p.x + 112, p.y + 134);
+        }
+        const pulse = 0.5 + 0.5 * Math.sin(left * 9);
+        const color = POWER_COLORS[power];
+        this.auraColor.set(color.r, color.g, color.b, fading ? 30 : Math.round((power === 'star' ? 150 : 95) + 40 * pulse));
+        this.aura.color = this.auraColor;
+        const size = (power === 'star' ? 300 : 250) + 26 * pulse;
+        node.setScale(size / 64, (size * 0.72) / 64, 1);
+        place(node, p.x + 118, p.y + 122);
+    }
+
     private syncPlayer(world: World, dt: number): void {
         const p = world.player;
         const f = this.playerFrames;
@@ -854,6 +1013,8 @@ export class WorldView {
         if (p.state === PlayerState.Idle || p.state === PlayerState.Crashed) this.squash = 0;
         node.setScale(1 - this.squash * 0.7, 1 + this.squash, 1);
         node.angle = angle;
+
+        this.syncPowers(world);
 
         // Shadow on the ground, shrinking as the otter rises; dust from its feet as it runs.
         const height = Math.max(0, GROUND_Y - (p.y + PLAYER.frameH));

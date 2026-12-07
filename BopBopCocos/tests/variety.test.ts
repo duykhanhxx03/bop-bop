@@ -6,17 +6,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Bag, deal } from '../assets/scripts/core/Bag';
-import { AIR_OBSTACLES, COINS, EntityDef, GROUND_OBSTACLES } from '../assets/scripts/core/Catalog';
+import { AIR_OBSTACLES, COINS, EntityDef, GROUND_OBSTACLES, powerDef, PowerId } from '../assets/scripts/core/Catalog';
 import {
     FIRST_OPENER, JOKE_OPENERS, OPENER_NAMES, PITY_OPENER, RunSetup, THEME_TITLES,
 } from '../assets/scripts/core/Director';
 import { advance, Entity, Gag, isSolid, makeEntity, Trick } from '../assets/scripts/core/Entity';
-import { MODS, OBSTACLE_BOTTOM_Y, PLAYER, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from '../assets/scripts/core/GameConfig';
+import { LIVES, MODS, OBSTACLE_BOTTOM_Y, PLAYER, POWERS, SCORE, SCREEN_W, SPEED, STAGE, STOMP, TRICKS } from '../assets/scripts/core/GameConfig';
 import { hitboxesOverlap } from '../assets/scripts/core/Geometry';
 import { Player, PLAYER_GROUND_TOP, PlayerState } from '../assets/scripts/core/Player';
 import { Rng } from '../assets/scripts/core/Random';
 import { tempoFor, World, WorldEvent } from '../assets/scripts/core/World';
-import { botRun, DT, HOLDS } from './bot';
+import { botRun, DT, HOLDS, LIVES_IN_THE_GAME } from './bot';
 
 const SPEEDS = [SPEED.start, 700, 900, SPEED.max, SPEED.max * STAGE.rushSpeedScale];
 const SHROOMS = GROUND_OBSTACLES.filter((d) => d.id.startsWith('shroom') && d.frameH <= 75);
@@ -541,4 +541,148 @@ test('on the moon a jump is longer and about as high, and the change waits for t
     while (world.player.airborne) world.step(DT);
     world.step(DT);
     assert.equal(world.player.moon, true);
+});
+
+// ---- Lives and power-ups -------------------------------------------------------------------
+
+const PLANT = GROUND_OBSTACLES.find((d) => d.id === 'plantred_small')!;
+
+/** A world with nothing on the road, and the lives of the real game. */
+function livesWorld(lives = LIVES_IN_THE_GAME): World {
+    const world = emptyWorld();
+    world.lives = lives;
+    return world;
+}
+
+/** Puts a plant just ahead of the otter and runs until something other than running happens (or `seconds` pass). */
+function runInto(world: World, seconds = 1.5): WorldEvent[] {
+    world.obstacles.push(makeEntity(9000 + world.obstacles.length, PLANT, world.player.x + 320, OBSTACLE_BOTTOM_Y - PLANT.frameH));
+    const seen: WorldEvent[] = [];
+    for (let t = 0; t < seconds; t += DT) {
+        const events = world.step(DT).filter((e) => ['hurt', 'crash', 'smash', 'power', 'powerEnd'].includes(e.type));
+        seen.push(...events);
+        if (events.length) break;
+    }
+    return seen;
+}
+
+/** Hands the otter a power-up, as if it had run through it. */
+function give(world: World, id: PowerId): WorldEvent[] {
+    const def = powerDef(id);
+    world.pickups.push(makeEntity(9500 + world.pickups.length, def, world.player.x + 100, STAGE.groundCoinY));
+    return world.step(DT);
+}
+
+const idle = (world: World, seconds: number): WorldEvent[] => {
+    const seen: WorldEvent[] = [];
+    for (let t = 0; t < seconds; t += DT) seen.push(...world.step(DT));
+    return seen;
+};
+
+test('a run has three lives: two hits hurt, the third ends it, and a hit buys a moment of safety', () => {
+    assert.equal(LIVES_IN_THE_GAME, 3);
+    const world = livesWorld();
+    const first = runInto(world);
+    assert.deepEqual(first.map((e) => e.type), ['hurt']);
+    assert.equal(world.lives, 2);
+    assert.ok(world.running, 'the run goes on');
+    assert.ok(world.hurtTime > LIVES.hurtTime - 0.1);
+
+    // Another plant right away: the otter is still seeing stars, it does not count.
+    assert.deepEqual(runInto(world, 0.9), []);
+    assert.equal(world.lives, 2);
+
+    idle(world, LIVES.hurtTime);
+    world.obstacles.length = 0;
+    assert.deepEqual(runInto(world).map((e) => e.type), ['hurt']);
+    assert.equal(world.lives, 1);
+    idle(world, LIVES.hurtTime + 0.2);
+    world.obstacles.length = 0;
+    assert.deepEqual(runInto(world).map((e) => e.type), ['crash']);
+    assert.equal(world.lives, 0);
+    assert.ok(!world.running);
+});
+
+test('a star makes the otter flatten what it runs into, for a while', () => {
+    const world = livesWorld();
+    const taken = give(world, 'star');
+    assert.ok(taken.some((e) => e.type === 'power' && e.power === 'star'));
+    assert.equal(world.pickups.length, 0);
+    const before = world.score;
+    const hit = runInto(world);
+    assert.deepEqual(hit.map((e) => e.type), ['smash']);
+    assert.equal(world.lives, LIVES_IN_THE_GAME);
+    assert.ok(world.score >= before + POWERS.smash);
+    // It runs out, and says so; after that a plant hurts again.
+    const rest = idle(world, POWERS.star);
+    assert.ok(rest.some((e) => e.type === 'powerEnd' && e.power === 'star'));
+    world.obstacles.length = 0;
+    assert.deepEqual(runInto(world).map((e) => e.type), ['hurt']);
+});
+
+test('a magnet brings in coins the otter would have run under; x2 doubles them', () => {
+    const collect = (power: PowerId | null): number => {
+        const world = livesWorld();
+        if (power) give(world, power);
+        const before = world.score;
+        // A coin high above the road: out of reach of an otter that just runs.
+        world.pickups.push(makeEntity(9900, COINS[0], world.player.x + 500, STAGE.groundCoinY - 200));
+        let points = 0;
+        for (let t = 0; t < 1.5; t += DT) {
+            for (const e of world.step(DT)) if (e.type === 'pickup') points += e.points;
+        }
+        assert.ok(world.score >= before + points);
+        return points;
+    };
+    assert.equal(collect(null), 0);
+    assert.equal(collect('magnet'), SCORE.coin);
+
+    const world = livesWorld();
+    give(world, 'double');
+    assert.equal(world.scale, POWERS.doubleScale);
+    world.pickups.push(makeEntity(9901, COINS[0], world.player.x + 300, STAGE.groundCoinY));
+    const got = idle(world, 1).find((e) => e.type === 'pickup');
+    assert.ok(got && got.type === 'pickup' && got.points === SCORE.coin * POWERS.doubleScale);
+});
+
+test('a heart gives a life back, or points when none is missing; one is only offered to a hurt otter', () => {
+    const hurt = livesWorld(2);
+    const got = give(hurt, 'heart').find((e) => e.type === 'power');
+    assert.ok(got && got.type === 'power' && !got.spare);
+    assert.equal(hurt.lives, 3);
+
+    const whole = livesWorld(3);
+    const before = whole.score;
+    const spare = give(whole, 'heart').find((e) => e.type === 'power');
+    assert.ok(spare && spare.type === 'power' && spare.spare);
+    assert.equal(whole.lives, 3);
+    assert.ok(whole.score >= before + POWERS.spareHeart);
+
+    // What the road offers over a long run, to an otter in good health and to one that is not.
+    const offered = (lives: number): Record<string, number> => {
+        const count: Record<string, number> = {};
+        const world = new World(new Rng(7));
+        world.start({ run: 3, opener: 0, themes: [0, 1, 2, 3] });
+        const seen = new Set<number>();
+        for (let t = 0; t < 150; t += DT) {
+            world.lives = lives;
+            world.hurtTime = 1; // nothing ends this run
+            world.step(DT);
+            for (const e of world.pickups) {
+                if (e.def.kind !== 'power' || seen.has(e.id)) continue;
+                seen.add(e.id);
+                count[e.def.id] = (count[e.def.id] ?? 0) + 1;
+            }
+        }
+        return count;
+    };
+    const healthy = offered(LIVES.max);
+    const wounded = offered(1);
+    console.log(`    power-ups in 150 s: healthy ${JSON.stringify(healthy)}, wounded ${JSON.stringify(wounded)}`);
+    assert.equal(healthy.heart ?? 0, 0);
+    assert.ok((wounded.heart ?? 0) >= 1);
+    const total = Object.values(healthy).reduce((a, b) => a + b, 0);
+    assert.ok(total >= 3 && total <= 9, `${total} power-ups in 150 s`);
+    // The star is the strong one: the rare one.
+    assert.ok((healthy.star ?? 0) < (healthy.magnet ?? 0) + (healthy.double ?? 0));
 });
